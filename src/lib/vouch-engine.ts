@@ -1,0 +1,786 @@
+/**
+ * Server-side Vouch v0.1 ("It Talks") conversation engine, PII redactor,
+ * deterministic connector matching, and bounded in-memory session/turn store.
+ *
+ * Web-standards only (no Node-only APIs) so it runs identically on
+ * Cloudflare Workers (Nitro), Vite dev, and Vitest.
+ */
+
+import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
+
+export type BrainStage =
+  | "idle"
+  | "onboarding"
+  | "awaiting_job"
+  | "awaiting_paste"
+  | "awaiting_ask"
+  | "sent"
+  | "referred"
+  | "flagged"
+  | "declined";
+
+export type SeekerProfile = {
+  name: string;
+  school: string;
+  employer: string;
+  phone?: string;
+  email?: string;
+};
+
+export type JobEvaluation = {
+  title: string;
+  company: string;
+  url?: string;
+  fitPercent: number;
+  strengths: string[];
+  gaps: string[];
+  cvTip: string;
+  matchedBy?: "school" | "employer";
+  matchedValue?: string;
+  referrerAlias?: string;
+};
+
+export type BrainSession = {
+  sessionId: string;
+  stage: BrainStage;
+  profile?: SeekerProfile;
+  job?: JobEvaluation;
+  referralStatus?: "pending" | "approved" | "flagged" | "declined";
+  reported?: boolean;
+  processedMessageIds: string[];
+  updatedAt: number;
+};
+
+export type BrainRequest = {
+  sessionId?: string;
+  message: string;
+  role?: "seeker" | "referrer";
+  channel?: "web" | "linq";
+  messageId?: string;
+};
+
+export type BrainResponse = {
+  ok: true;
+  sessionId: string;
+  stage: BrainStage;
+  replies: string[];
+  referrerPreview?: string;
+  seekerNotification?: string;
+  duplicate?: boolean;
+  simulation: true;
+  privacyNotice: string;
+};
+
+type SampleReferrer = {
+  alias: string;
+  company: string;
+  domains: string[];
+  schools: string[];
+  pastEmployers: string[];
+};
+
+const SAMPLE_REFERRERS: SampleReferrer[] = [
+  {
+    alias: "Verified Acme Designer",
+    company: "Acme",
+    domains: ["acme.com", "careers.acme.com"],
+    schools: ["LUMS", "IBA Karachi"],
+    pastEmployers: ["Careem", "Daraz"],
+  },
+  {
+    alias: "Verified Northwind Engineer",
+    company: "Northwind Labs",
+    domains: ["northwindlabs.com", "northwind.io"],
+    schools: ["BME", "ELTE"],
+    pastEmployers: ["Prezi", "Wise"],
+  },
+  {
+    alias: "Verified Bluepeak Product Lead",
+    company: "Bluepeak Health",
+    domains: ["bluepeak.health", "bluepeakhealth.com"],
+    schools: ["TU Berlin"],
+    pastEmployers: ["N26"],
+  },
+  {
+    alias: "Verified Harbor Analyst",
+    company: "Harbor Finance",
+    domains: ["harborfinance.com", "harbor.finance"],
+    schools: ["LSE", "LUMS"],
+    pastEmployers: ["Revolut", "Monzo"],
+  },
+  {
+    alias: "Verified Lumen PM",
+    company: "Lumen Retail",
+    domains: ["lumenretail.com", "lumen.shop"],
+    schools: ["UvA"],
+    pastEmployers: ["Booking.com"],
+  },
+  {
+    alias: "Verified Orbit Ops Lead",
+    company: "Orbit Mobility",
+    domains: ["orbitmobility.com", "orbit.ae"],
+    schools: ["NUST", "LUMS"],
+    pastEmployers: ["Careem", "Noon"],
+  },
+];
+
+const APPROVED_JOB_BOARDS = [
+  "linkedin.com",
+  "boards.greenhouse.io",
+  "job-boards.greenhouse.io",
+  "jobs.lever.co",
+  "jobs.ashbyhq.com",
+  "wellfound.com",
+  "workable.com",
+  "myworkdayjobs.com",
+];
+
+const MAX_SESSIONS = 500;
+const MAX_TURNS = 20;
+const MAX_MESSAGE_IDS = 50;
+
+const sessions = new Map<string, BrainSession>();
+const recentTurns: Turn[] = [];
+
+/** Redacts raw emails, phone numbers, query strings, job IDs, and optional seeker names. */
+export function redactText(input: string, namesToMask: string[] = []): string {
+  let out = input;
+
+  // Mask email addresses
+  out = out.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted email]");
+
+  // Mask international and local phone numbers (E.164, parenthesized, spaced, dashed)
+  out = out.replace(
+    /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\b\d{2,4}[\s.-])\d{3,4}[\s.-]?\d{3,5}\b|\+\d{8,15}\b/g,
+    "[redacted phone]",
+  );
+
+  // Redact specific job IDs / query strings in URLs while keeping domain context
+  out = out.replace(
+    /(https?:\/\/[^\s/]+)(\/[^\s?]*)?(\?[^\s]*)?/gi,
+    (_full, origin: string, path: string | undefined) => {
+      if (!path || path === "/") return origin;
+      const segments = path.split("/").filter(Boolean);
+      if (segments.length <= 1) return `${origin}/${segments[0] ?? ""}`;
+      return `${origin}/${segments[0]}/•••`;
+    },
+  );
+
+  // Mask seeker first/full name if known
+  for (const rawName of namesToMask) {
+    const clean = rawName.trim();
+    if (clean.length < 2) continue;
+    const masked = `${clean[0]}***`;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, "gi"), masked);
+  }
+
+  return out;
+}
+
+function recordTurn(from: Turn["from"], text: string, namesToMask: string[] = []) {
+  const safeText = redactText(text, namesToMask);
+  recentTurns.push({
+    from,
+    text: safeText,
+    at: new Date().toISOString(),
+  });
+  while (recentTurns.length > MAX_TURNS) {
+    recentTurns.shift();
+  }
+}
+
+export function getRedactedTurns(limit = 5): {
+  turns: Turn[];
+  source: "live" | "sample";
+  redacted: true;
+} {
+  const safeLimit = Math.max(1, Math.min(limit, 5));
+  if (recentTurns.length > 0) {
+    return {
+      turns: recentTurns.slice(-safeLimit).map((t) => ({
+        ...t,
+        text: redactText(t.text),
+      })),
+      source: "live",
+      redacted: true,
+    };
+  }
+  return {
+    turns: SAMPLE_TURNS.slice(-safeLimit).map((t) => ({
+      ...t,
+      text: redactText(t.text),
+    })),
+    source: "sample",
+    redacted: true,
+  };
+}
+
+export function resetEngineStateForTests() {
+  sessions.clear();
+  recentTurns.length = 0;
+}
+
+function getOrCreateSession(sessionId: string): BrainSession {
+  let session = sessions.get(sessionId);
+  if (!session) {
+    if (sessions.size >= MAX_SESSIONS) {
+      const oldestKey = sessions.keys().next().value;
+      if (oldestKey) sessions.delete(oldestKey);
+    }
+    session = {
+      sessionId,
+      stage: "idle",
+      processedMessageIds: [],
+      updatedAt: Date.now(),
+    };
+    sessions.set(sessionId, session);
+  }
+  session.updatedAt = Date.now();
+  return session;
+}
+
+function normalize(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function isSupportedJobUrl(raw: string): {
+  validUrl: boolean;
+  supported: boolean;
+  blocked: boolean;
+  host?: string;
+  companyName?: string;
+  titleGuess?: string;
+} {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return { validUrl: false, supported: false, blocked: false };
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { validUrl: false, supported: false, blocked: false };
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const fullLower = raw.toLowerCase();
+
+  if (fullLower.includes("blocked") || fullLower.includes("403")) {
+    return { validUrl: true, supported: true, blocked: true, host };
+  }
+
+  // Match known sample connector company domains directly
+  for (const ref of SAMPLE_REFERRERS) {
+    if (ref.domains.some((d) => host === d || host.endsWith(`.${d}`))) {
+      return {
+        validUrl: true,
+        supported: true,
+        blocked: false,
+        host,
+        companyName: ref.company,
+        titleGuess: inferTitleFromPath(parsed.pathname, ref.company),
+      };
+    }
+  }
+
+  // Match approved job boards or standard careers.* / jobs.* company subdomains
+  const onApprovedBoard = APPROVED_JOB_BOARDS.some(
+    (board) => host === board || host.endsWith(`.${board}`),
+  );
+  const isCareersSubdomain = host.startsWith("careers.") || host.startsWith("jobs.");
+
+  if (!onApprovedBoard && !isCareersSubdomain) {
+    return { validUrl: true, supported: false, blocked: false, host };
+  }
+
+  // Check if path/host mentions one of our connector companies
+  for (const company of SAMPLE_COMPANIES) {
+    const slug = company.name.toLowerCase().split(" ")[0];
+    if (slug && fullLower.includes(slug)) {
+      return {
+        validUrl: true,
+        supported: true,
+        blocked: false,
+        host,
+        companyName: company.name,
+        titleGuess: inferTitleFromPath(parsed.pathname, company.name),
+      };
+    }
+  }
+
+  // Derive company name from careers.<company>.com or job board slug
+  let derivedCompany = "this company";
+  if (isCareersSubdomain) {
+    const base = host.replace(/^(careers|jobs)\./, "").split(".")[0] ?? "";
+    if (base) derivedCompany = capitalizeWords(base);
+  } else {
+    const firstSeg = parsed.pathname.split("/").filter(Boolean)[0] ?? "";
+    if (firstSeg && firstSeg !== "jobs" && firstSeg !== "view") {
+      derivedCompany = capitalizeWords(firstSeg.replace(/[-_]+/g, " "));
+    }
+  }
+
+  return {
+    validUrl: true,
+    supported: true,
+    blocked: false,
+    host,
+    companyName: derivedCompany,
+    titleGuess: inferTitleFromPath(parsed.pathname, derivedCompany),
+  };
+}
+
+function capitalizeWords(str: string): string {
+  return str
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => (w[0] ?? "").toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function inferTitleFromPath(pathname: string, company: string): string {
+  const lower = pathname.toLowerCase();
+  if (lower.includes("engineer") || lower.includes("swe") || lower.includes("backend")) {
+    return "Software Engineer";
+  }
+  if (lower.includes("data") || lower.includes("analyst")) {
+    return "Data Analyst";
+  }
+  if (lower.includes("product-manager") || lower.includes("pm")) {
+    return "Product Manager";
+  }
+  if (company === "Acme") return "Product Designer";
+  return "Product Specialist";
+}
+
+function extractFromPastedDescription(text: string): {
+  company: string;
+  title: string;
+} | null {
+  const trimmed = text.trim();
+  if (trimmed.length < 12) return null;
+
+  // Check for "Role at Company" pattern
+  const atMatch = trimmed.match(
+    /^([A-Za-z][A-Za-z0-9 /&+-]{2,50})\s+at\s+([A-Za-z][A-Za-z0-9 &.-]{1,40})/i,
+  );
+  if (atMatch && atMatch[1] && atMatch[2]) {
+    return {
+      title: atMatch[1].trim(),
+      company: atMatch[2].replace(/[.,;:\-–—]+$/, "").trim(),
+    };
+  }
+
+  // Check if any known connector company name is mentioned
+  const lower = trimmed.toLowerCase();
+  for (const c of SAMPLE_COMPANIES) {
+    if (lower.includes(c.name.toLowerCase())) {
+      return {
+        company: c.name,
+        title: inferTitleFromPath(lower, c.name),
+      };
+    }
+  }
+
+  return null;
+}
+
+function evaluateJobAndMatch(
+  profile: SeekerProfile,
+  companyName: string,
+  title: string,
+  url?: string,
+): JobEvaluation {
+  const targetCompany = normalize(companyName);
+  const seekerSchool = normalize(profile.school);
+  const seekerEmployer = normalize(profile.employer);
+
+  const companyReferrers = SAMPLE_REFERRERS.filter(
+    (r) =>
+      normalize(r.company) === targetCompany ||
+      normalize(r.company).includes(targetCompany) ||
+      targetCompany.includes(normalize(r.company)),
+  );
+
+  let matchedBy: "school" | "employer" | undefined;
+  let matchedValue: string | undefined;
+  let referrerAlias: string | undefined;
+
+  for (const ref of companyReferrers) {
+    const schoolHit = ref.schools.find((s) => normalize(s) === seekerSchool);
+    if (schoolHit) {
+      matchedBy = "school";
+      matchedValue = schoolHit;
+      referrerAlias = ref.alias;
+      break;
+    }
+    const empHit = ref.pastEmployers.find((e) => normalize(e) === seekerEmployer);
+    if (empHit) {
+      matchedBy = "employer";
+      matchedValue = empHit;
+      referrerAlias = ref.alias;
+      break;
+    }
+  }
+
+  const isDesigner = title.toLowerCase().includes("design");
+  const isEngineer = title.toLowerCase().includes("engineer");
+
+  const strengths = isDesigner
+    ? ["Figma", "UX research", `Experience at ${profile.employer}`]
+    : isEngineer
+      ? ["TypeScript & APIs", "System design", `Experience at ${profile.employer}`]
+      : ["Cross-functional delivery", "User discovery", `Experience at ${profile.employer}`];
+
+  const gaps = isDesigner
+    ? ["B2B product experience", "Design-system metrics"]
+    : isEngineer
+      ? ["Production observability at scale", "Domain-specific case study"]
+      : ["Quantified growth metrics", "Enterprise stakeholder examples"];
+
+  const cvTip = isDesigner
+    ? "Add one B2B project to your CV — even a short case study — and show the outcome in numbers."
+    : isEngineer
+      ? "Highlight one shipped system on your CV with latency, reliability, or user-impact numbers."
+      : "Add two bullet points showing measurable outcomes from your most recent role.";
+
+  const fitPercent = matchedBy ? 82 : 74;
+
+  const evaluation: JobEvaluation = {
+    title,
+    company: companyReferrers[0]?.company ?? companyName,
+    fitPercent,
+    strengths,
+    gaps,
+    cvTip,
+  };
+  if (url !== undefined) evaluation.url = url;
+  if (matchedBy !== undefined) evaluation.matchedBy = matchedBy;
+  if (matchedValue !== undefined) evaluation.matchedValue = matchedValue;
+  if (referrerAlias !== undefined) evaluation.referrerAlias = referrerAlias;
+
+  return evaluation;
+}
+
+function buildReferrerPreview(profile: SeekerProfile, job: JobEvaluation): string {
+  const connectionIntro =
+    job.matchedBy === "school"
+      ? `A ${job.matchedValue} graduate`
+      : `A former ${job.matchedValue} colleague`;
+
+  // Privacy boundary: NEVER include seeker phone, email, or full name before YES
+  return [
+    `${connectionIntro} is interested in a ${job.title} role at ${job.company}.`,
+    "",
+    `Estimated fit: ${job.fitPercent}%`,
+    "",
+    "Candidate summary:",
+    `• Previous experience at ${profile.employer}`,
+    `• Strong match: ${job.strengths[0]}`,
+    `• Strong match: ${job.strengths[1]}`,
+    "",
+    "Reply:",
+    "YES — Agree to refer.",
+    "FLAG — Pass this opportunity to your recruiter.",
+    "NO — Decline the request.",
+  ].join("\n");
+}
+
+function isSuspiciousPaymentMessage(text: string): boolean {
+  return /\b(pay|fee|venmo|paypal|wire|money|cash|crypto)\b.*\b(refer|referral|vouch)\b|\b(refer|referral)\b.*\b(fee|pay|money|cost)\b/i.test(
+    text,
+  );
+}
+
+export function processBrainMessage(req: BrainRequest): BrainResponse {
+  const sessionId =
+    req.sessionId && req.sessionId.trim().length > 0
+      ? req.sessionId.trim().slice(0, 80)
+      : crypto.randomUUID();
+  const session = getOrCreateSession(sessionId);
+  const text = (req.message ?? "").trim();
+  const cmd = text.toUpperCase();
+  const role = req.role ?? "seeker";
+  const privacyNotice =
+    "Candidate contact details and CV stay private until a verified referrer replies YES.";
+
+  // Duplicate webhook / message protection
+  if (req.messageId) {
+    if (session.processedMessageIds.includes(req.messageId)) {
+      return {
+        ok: true,
+        sessionId,
+        stage: session.stage,
+        replies: [],
+        duplicate: true,
+        simulation: true,
+        privacyNotice,
+      };
+    }
+    session.processedMessageIds.push(req.messageId);
+    if (session.processedMessageIds.length > MAX_MESSAGE_IDS) {
+      session.processedMessageIds.shift();
+    }
+  }
+
+  const namesToMask = session.profile?.name ? [session.profile.name] : [];
+
+  // Record inbound turn safely (redacted!)
+  if (text.length > 0) {
+    recordTurn(role, text, namesToMask);
+  }
+
+  const finish = (
+    replies: string[],
+    extra?: { referrerPreview?: string; seekerNotification?: string },
+  ): BrainResponse => {
+    const mask = session.profile?.name ? [session.profile.name] : [];
+    for (const r of replies) {
+      recordTurn("vouch", r, mask);
+    }
+    return {
+      ok: true,
+      sessionId,
+      stage: session.stage,
+      replies,
+      ...extra,
+      simulation: true,
+      privacyNotice,
+    };
+  };
+
+  if (!text) {
+    return finish(["Please send a message or text START to begin."]);
+  }
+
+  // Global trust & safety commands
+  if (cmd === "REPORT" || isSuspiciousPaymentMessage(text)) {
+    session.reported = true;
+    return finish([
+      "Thanks for telling us. Referrals on Vouch are always free — never pay anyone for a referral. We have flagged this for review, and you can reply REPORT anytime to restrict a suspicious account.",
+    ]);
+  }
+
+  if (cmd === "DELETE") {
+    delete session.profile;
+    delete session.job;
+    delete session.referralStatus;
+    session.stage = "idle";
+    return finish([
+      "Done. Your Vouch profile and conversation data have been deleted. Text START anytime if you want to begin again.",
+    ]);
+  }
+
+  // Referrer commands (YES / FLAG / NO) when a referral request is pending
+  if (
+    (role === "referrer" || session.stage === "sent") &&
+    (cmd === "YES" || cmd === "FLAG" || cmd === "NO")
+  ) {
+    if (session.stage !== "sent" || !session.job || !session.profile) {
+      return finish([
+        "There is no pending referral request right now. Complete a seeker request with ASK first.",
+      ]);
+    }
+
+    const company = session.job.company;
+    if (cmd === "YES") {
+      session.stage = "referred";
+      session.referralStatus = "approved";
+      const referrerReply = [
+        "Thank you for helping! 🎉",
+        "",
+        `Here are ${session.profile.name}'s details and CV through a secure link (sample v0.1 preview).`,
+        `Please submit the candidate through ${company}'s official referral portal so your company's referral policy and bonus process are respected.`,
+        "",
+        "You have earned a Connector badge!",
+      ].join("\n");
+      const seekerNotification = `Great news! 🎉 Your ${company} connection has agreed to refer you.\n\nYour next step is to follow up through ${company}'s application process.`;
+      return finish([referrerReply, seekerNotification], { seekerNotification });
+    }
+
+    if (cmd === "FLAG") {
+      session.stage = "flagged";
+      session.referralStatus = "flagged";
+      const referrerReply = [
+        "Thanks! Here is a secure summary link you can forward to your recruiter or hiring team: https://vouch.app/summary/sample-private",
+        "It shows the candidate's summary and fit — never their contact details or CV. The recruiter can reach out through Vouch.",
+      ].join("\n\n");
+      const seekerNotification = `Update: Your profile summary was passed to ${company}'s recruiting team. Your contact details remain private.`;
+      return finish([referrerReply, seekerNotification], { seekerNotification });
+    }
+
+    // cmd === "NO"
+    session.stage = "declined";
+    session.referralStatus = "declined";
+    const referrerReply =
+      "No problem — thanks for letting us know. We'll update the candidate politely.";
+    const seekerNotification = `Your ${company} connection can't help with this role right now. Send another job link or check /companies for more connector companies.`;
+    return finish([referrerReply, seekerNotification], { seekerNotification });
+  }
+
+  // Start / restart seeker conversation
+  if (cmd === "START") {
+    session.stage = "onboarding";
+    delete session.job;
+    delete session.referralStatus;
+    return finish([
+      "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
+    ]);
+  }
+
+  switch (session.stage) {
+    case "idle":
+      return finish(["Text START to begin. 🙂"]);
+
+    case "onboarding": {
+      const parts = text
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const name = parts[0];
+      const school = parts[1];
+      const employer = parts[2];
+      if (!name || !school || !employer) {
+        return finish([
+          "Please send all three, separated by commas — for example: Sara, LUMS, Careem",
+        ]);
+      }
+      session.profile = { name, school, employer };
+      session.stage = "awaiting_job";
+      return finish([
+        `Thanks, ${name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
+      ]);
+    }
+
+    case "awaiting_job":
+    case "awaiting_paste": {
+      const profile = session.profile ?? {
+        name: "Candidate",
+        school: "LUMS",
+        employer: "Careem",
+      };
+
+      // Allow TIPS if a previous job was already evaluated (e.g. no-connection flow)
+      if (cmd === "TIPS" && session.job) {
+        return finish([
+          `Fit tips for ${session.job.title} at ${session.job.company}:\n• Strengths: ${session.job.strengths.join(", ")}\n• Improve: ${session.job.gaps.join(", ")}\n• CV tip: ${session.job.cvTip}`,
+        ]);
+      }
+
+      const looksLikeUrl = /^https?:\/\/\S+$/i.test(text);
+
+      if (looksLikeUrl) {
+        const urlCheck = isSupportedJobUrl(text);
+        if (!urlCheck.validUrl) {
+          return finish([
+            "That doesn't look like a valid job link. Please send an https:// link from a company career page or approved job board.",
+          ]);
+        }
+        if (urlCheck.blocked) {
+          session.stage = "awaiting_paste";
+          return finish([
+            "I couldn't open that job page. Please paste the job title, company, and description here, and I'll check it for you.",
+          ]);
+        }
+        if (!urlCheck.supported) {
+          session.stage = "awaiting_paste";
+          return finish([
+            "Vouch currently accepts job links from verified company career pages and approved job boards (like Greenhouse, Lever, Ashby, or LinkedIn). You can also paste the job title, company, and description here.",
+          ]);
+        }
+
+        const evaluation = evaluateJobAndMatch(
+          profile,
+          urlCheck.companyName ?? "this company",
+          urlCheck.titleGuess ?? "Product Role",
+          text,
+        );
+        session.job = evaluation;
+
+        if (!evaluation.matchedBy) {
+          session.stage = "awaiting_job";
+          return finish([
+            `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
+          ]);
+        }
+
+        session.stage = "awaiting_ask";
+        const matchReason =
+          evaluation.matchedBy === "school"
+            ? `also studied at ${evaluation.matchedValue}`
+            : `also worked at ${evaluation.matchedValue}`;
+
+        return finish([
+          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
+          `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK to request a referral or TIPS to improve your fit first.`,
+        ]);
+      }
+
+      // Paste-the-description fallback
+      const pasted = extractFromPastedDescription(text);
+      if (pasted) {
+        const evaluation = evaluateJobAndMatch(profile, pasted.company, pasted.title);
+        session.job = evaluation;
+
+        if (!evaluation.matchedBy) {
+          session.stage = "awaiting_job";
+          return finish([
+            `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies.`,
+          ]);
+        }
+
+        session.stage = "awaiting_ask";
+        const matchReason =
+          evaluation.matchedBy === "school"
+            ? `also studied at ${evaluation.matchedValue}`
+            : `also worked at ${evaluation.matchedValue}`;
+
+        return finish([
+          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
+          `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK to request a referral or TIPS to improve your fit first.`,
+        ]);
+      }
+
+      return finish([
+        "That doesn't look like a job link. Send a link starting with https://, or paste the role and company (for example: Product Designer at Acme — Figma, UX research).",
+      ]);
+    }
+
+    case "awaiting_ask": {
+      if (!session.job || !session.profile) {
+        session.stage = "awaiting_job";
+        return finish(["Please send a job link so I can check your fit and connections."]);
+      }
+      if (cmd === "TIPS") {
+        return finish([
+          `Tip for ${session.job.title} at ${session.job.company}: ${session.job.cvTip}\n\nReply ASK when you're ready to request the referral.`,
+        ]);
+      }
+      if (cmd === "ASK") {
+        session.stage = "sent";
+        session.referralStatus = "pending";
+        const referrerPreview = buildReferrerPreview(session.profile, session.job);
+        return finish(
+          [
+            "Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond. (In this v0.1 simulation, you can also test the referrer's side by replying YES, FLAG, or NO.)",
+          ],
+          { referrerPreview },
+        );
+      }
+      return finish(["Reply ASK to request a referral or TIPS to improve your fit first."]);
+    }
+
+    case "sent":
+      return finish([
+        `Your request is with your ${session.job?.company ?? "company"} connection. Reply YES, FLAG, or NO to test the referrer response, or text START for a new role.`,
+      ]);
+
+    case "referred":
+    case "flagged":
+    case "declined":
+      return finish([
+        "This referral flow is complete. Send START to try another role, or check /companies for more connector companies.",
+      ]);
+  }
+}

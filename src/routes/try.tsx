@@ -3,15 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
-import { simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
+import { API, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/try")({
   head: () => ({
     meta: [
       { title: "Try Vouch in your browser — Vouch" },
-      { name: "description", content: "A web simulator of the Vouch text conversation, for anyone without an iPhone." },
+      {
+        name: "description",
+        content: "A web simulator of the Vouch text conversation, for anyone without an iPhone.",
+      },
       { property: "og:title", content: "Try Vouch in your browser" },
-      { property: "og:description", content: "Walk through a full referral conversation without a phone." },
+      {
+        property: "og:description",
+        content: "Walk through a full referral conversation without a phone.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -20,10 +26,29 @@ export const Route = createFileRoute("/try")({
 });
 
 const QUICK = ["START", "Sara, LUMS, Careem", "https://careers.acme.com/jobs/123", "ASK", "TIPS"];
+const REFERRER_QUICK = ["YES", "FLAG", "NO"];
+
+function newSessionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `sim-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+type BrainApiResult = {
+  ok?: boolean;
+  sessionId?: string;
+  stage?: string;
+  replies?: string[];
+  referrerPreview?: string;
+};
 
 function TryPage() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [state, setState] = useState<SimState>({ stage: "idle" });
+  const [brainStage, setBrainStage] = useState<string>("idle");
+  const [sessionId, setSessionId] = useState<string>(() => newSessionId());
+  const [sending, setSending] = useState(false);
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -31,38 +56,117 @@ function TryPage() {
     endRef.current?.scrollIntoView({ block: "nearest" });
   }, [turns]);
 
-  function send(text: string) {
+  async function send(text: string, role: "seeker" | "referrer" = "seeker") {
     const t = text.trim();
-    if (!t) return;
-    const res = simulateReply(state, t);
-    setState(res.state);
-    setTurns((prev) => [...prev, { from: "seeker", text: t }, ...res.replies.map((r) => ({ from: "vouch" as const, text: r }))]);
+    if (!t || sending) return;
+    setSending(true);
     setInput("");
+
+    const outgoingRole: Turn["from"] =
+      role === "referrer" || (brainStage === "sent" && /^(YES|FLAG|NO)$/i.test(t))
+        ? "referrer"
+        : "seeker";
+
+    setTurns((prev) => [...prev, { from: outgoingRole, text: t }]);
+
+    try {
+      const res = await fetch(API.brain, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, message: t, role: outgoingRole, channel: "web" }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as BrainApiResult;
+      if (data.sessionId) setSessionId(data.sessionId);
+      if (data.stage) setBrainStage(data.stage);
+      const nextTurns: Turn[] = (data.replies ?? []).map((r) => ({ from: "vouch", text: r }));
+      if (data.referrerPreview) {
+        nextTurns.push({
+          from: "vouch",
+          text: `— Referrer sees (private until YES) —\n${data.referrerPreview}`,
+        });
+      }
+      setTurns((prev) => [...prev, ...nextTurns]);
+    } catch {
+      const fallback = simulateReply(state, t);
+      setState(fallback.state);
+      setBrainStage(fallback.state.stage);
+      setTurns((prev) => [
+        ...prev,
+        ...fallback.replies.map((r) => ({ from: "vouch" as const, text: r })),
+      ]);
+    } finally {
+      setSending(false);
+    }
   }
+
+  function reset() {
+    setTurns([]);
+    setState({ stage: "idle" });
+    setBrainStage("idle");
+    setSessionId(newSessionId());
+  }
+
+  const quickButtons = brainStage === "sent" ? [...QUICK, ...REFERRER_QUICK] : QUICK;
 
   return (
     <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
       <div>
         <PageIntro eyebrow="Simulator" title="Try the conversation">
-          This is exactly how Vouch feels over text. Start with START, then follow along — or tap the suggestions.
+          This is exactly how Vouch feels over text. Start with START, then follow along — or tap
+          the suggestions.
         </PageIntro>
-        <div className="mt-6"><SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge></div>
+        <div className="mt-6">
+          <SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge>
+        </div>
         <div className="mt-8 flex flex-wrap gap-2">
-          {QUICK.map((q) => (
-            <button key={q} onClick={() => send(q)} className="rounded-full border bg-card px-4 py-2 text-sm hover:bg-secondary">{q}</button>
+          {quickButtons.map((q) => (
+            <button
+              key={q}
+              disabled={sending}
+              onClick={() => void send(q, REFERRER_QUICK.includes(q) ? "referrer" : "seeker")}
+              className="rounded-full border bg-card px-4 py-2 text-sm hover:bg-secondary disabled:opacity-50"
+            >
+              {q}
+            </button>
           ))}
         </div>
-        <button onClick={() => { setTurns([]); setState({ stage: "idle" }); }} className="mt-6 text-sm text-muted-foreground underline">Start over</button>
+        <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
+          Start over
+        </button>
       </div>
       <PhoneFrame>
         <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
-          {turns.length === 0 && <p className="pt-40 text-center text-sm text-muted-foreground">Text START to begin</p>}
-          {turns.map((t, i) => <Bubble key={i} turn={t} />)}
+          {turns.length === 0 && (
+            <p className="pt-40 text-center text-sm text-muted-foreground">Text START to begin</p>
+          )}
+          {turns.map((t, i) => (
+            <Bubble key={i} turn={t} />
+          ))}
           <div ref={endRef} />
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); send(input); }} className="flex gap-2 border-t p-3">
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Text message" aria-label="Message" className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring" />
-          <button type="submit" aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground"><Send className="h-4 w-4" /></button>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(input);
+          }}
+          className="flex gap-2 border-t p-3"
+        >
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Text message"
+            aria-label="Message"
+            className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+          />
+          <button
+            type="submit"
+            disabled={sending}
+            aria-label="Send"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
+          >
+            <Send className="h-4 w-4" />
+          </button>
         </form>
       </PhoneFrame>
     </div>

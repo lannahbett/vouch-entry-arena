@@ -16,6 +16,9 @@ import { Route as MirrorRouteImport } from './routes/mirror'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReferRouteImport } from './routes/refer'
 import { Route as TryRouteImport } from './routes/try'
+import { Route as ApiBrainRouteImport } from './routes/api/brain'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiTurnsRouteImport } from './routes/api/turns'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +55,21 @@ const TryRoute = TryRouteImport.update({
   path: '/try',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBrainRoute = ApiBrainRouteImport.update({
+  id: '/api/brain',
+  path: '/api/brain',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTurnsRoute = ApiTurnsRouteImport.update({
+  id: '/api/turns',
+  path: '/api/turns',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +79,9 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
   '/try': typeof TryRoute
+  '/api/brain': typeof ApiBrainRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/turns': typeof ApiTurnsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +91,9 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
   '/try': typeof TryRoute
+  '/api/brain': typeof ApiBrainRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/turns': typeof ApiTurnsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,6 +104,9 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
   '/try': typeof TryRoute
+  '/api/brain': typeof ApiBrainRoute
+  '/api/health': typeof ApiHealthRoute
+  '/api/turns': typeof ApiTurnsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -91,6 +118,9 @@ export interface FileRouteTypes {
     | '/profile'
     | '/refer'
     | '/try'
+    | '/api/brain'
+    | '/api/health'
+    | '/api/turns'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -100,6 +130,9 @@ export interface FileRouteTypes {
     | '/profile'
     | '/refer'
     | '/try'
+    | '/api/brain'
+    | '/api/health'
+    | '/api/turns'
   id:
     | '__root__'
     | '/'
@@ -109,6 +142,9 @@ export interface FileRouteTypes {
     | '/profile'
     | '/refer'
     | '/try'
+    | '/api/brain'
+    | '/api/health'
+    | '/api/turns'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -119,6 +155,9 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   ReferRoute: typeof ReferRoute
   TryRoute: typeof TryRoute
+  ApiBrainRoute: typeof ApiBrainRoute
+  ApiHealthRoute: typeof ApiHealthRoute
+  ApiTurnsRoute: typeof ApiTurnsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -172,6 +211,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/brain': {
+      id: '/api/brain'
+      path: '/api/brain'
+      fullPath: '/api/brain'
+      preLoaderRoute: typeof ApiBrainRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/turns': {
+      id: '/api/turns'
+      path: '/api/turns'
+      fullPath: '/api/turns'
+      preLoaderRoute: typeof ApiTurnsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -183,6 +243,9 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   ReferRoute: ReferRoute,
   TryRoute: TryRoute,
+  ApiBrainRoute: ApiBrainRoute,
+  ApiHealthRoute: ApiHealthRoute,
+  ApiTurnsRoute: ApiTurnsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

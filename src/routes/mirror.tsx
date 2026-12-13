@@ -8,9 +8,15 @@ export const Route = createFileRoute("/mirror")({
   head: () => ({
     meta: [
       { title: "Live conversation mirror — Vouch" },
-      { name: "description", content: "The five latest Vouch conversation turns, with names and numbers redacted." },
+      {
+        name: "description",
+        content: "The five latest Vouch conversation turns, with names and numbers redacted.",
+      },
       { property: "og:title", content: "Live conversation mirror — Vouch" },
-      { property: "og:description", content: "Watch real Vouch conversations, redacted for privacy." },
+      {
+        property: "og:description",
+        content: "Watch real Vouch conversations, redacted for privacy.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -23,9 +29,11 @@ async function fetchTurns(): Promise<{ turns: Turn[]; live: boolean }> {
     const res = await fetch(API.turns);
     if (!res.ok) throw new Error();
     const body: unknown = await res.json();
-    const list = Array.isArray(body) ? body : (body as { turns?: unknown }).turns;
+    const obj = Array.isArray(body) ? null : (body as { turns?: unknown; source?: unknown });
+    const list = Array.isArray(body) ? body : obj?.turns;
     if (!Array.isArray(list) || list.length === 0) throw new Error();
-    return { turns: (list as Turn[]).slice(-5), live: true };
+    const isLive = obj?.source !== "sample";
+    return { turns: (list as Turn[]).slice(-5), live: isLive };
   } catch {
     return { turns: SAMPLE_TURNS, live: false };
   }
@@ -37,11 +45,14 @@ function Mirror() {
     <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
       <div>
         <PageIntro eyebrow="Live mirror" title="Real conversations, privately shown">
-          The five latest messages sent through Vouch. Names, numbers and links are redacted. Refreshes every 10 seconds.
+          The five latest messages sent through Vouch. Names, numbers and links are redacted.
+          Refreshes every 10 seconds.
         </PageIntro>
         <div className="mt-6">
           {data?.live ? (
-            <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> Live</span>
+            <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" /> Live
+            </span>
           ) : (
             <SampleBadge>Sample turns — live data appears once texting is on</SampleBadge>
           )}
@@ -49,7 +60,9 @@ function Mirror() {
       </div>
       <PhoneFrame title="Vouch · redacted">
         <div className="space-y-2 p-4">
-          {(data?.turns ?? SAMPLE_TURNS).map((t, i) => <Bubble key={i} turn={t} />)}
+          {(data?.turns ?? SAMPLE_TURNS).map((t, i) => (
+            <Bubble key={i} turn={t} />
+          ))}
         </div>
       </PhoneFrame>
     </div>

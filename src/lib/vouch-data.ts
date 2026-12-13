@@ -5,9 +5,9 @@
  */
 
 export const SITE = {
-  /** Linq number the Text START button opens. Placeholder until the real number is confirmed. */
-  linqNumber: "+10000000000",
-  linqNumberIsPlaceholder: true,
+  /** Linq number the Text START button opens (E.164). */
+  linqNumber: "+14152943539",
+  linqNumberIsPlaceholder: false,
   startMessage: "START",
 };
 
