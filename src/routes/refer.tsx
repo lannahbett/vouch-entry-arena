@@ -1,0 +1,62 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { PageIntro, SampleBadge } from "@/components/sample-badge";
+
+export const Route = createFileRoute("/refer")({
+  head: () => ({
+    meta: [
+      { title: "Become a referrer — Vouch" },
+      { name: "description", content: "Help people from your school or past employer get referred. Verify your work email and reply YES, FLAG or NO." },
+      { property: "og:title", content: "Become a Vouch referrer" },
+      { property: "og:description", content: "Get well-matched referral requests by text, never random cold messages." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: Refer,
+});
+
+const field = "w-full rounded-xl border bg-background px-4 py-2.5 outline-hidden focus:ring-2 focus:ring-ring";
+
+function Refer() {
+  const [done, setDone] = useState(false);
+  return (
+    <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
+      <div>
+        <PageIntro eyebrow="For employees" title="Open a door for someone like you">
+          You'll only get requests from people who share your school or past employer, with a short fit summary. Reply by text:
+        </PageIntro>
+        <dl className="mt-8 space-y-4">
+          {[["YES", "Agree to refer. You get their details and CV, then submit through your company's official referral portal."],
+            ["FLAG", "Pass a private summary to your recruiter."],
+            ["NO", "Decline politely. No hard feelings."]].map(([k, v]) => (
+            <div key={k} className="flex gap-4">
+              <dt className="w-16 shrink-0 font-display text-2xl font-semibold text-accent">{k}</dt>
+              <dd className="text-muted-foreground">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-8 text-sm text-muted-foreground">Vouch never pays for referrals. Any referral bonus follows your employer's own policy.</p>
+      </div>
+      <div className="rounded-3xl border bg-card p-6 shadow-soft md:p-8">
+        {done ? (
+          <div className="py-10 text-center">
+            <p className="font-display text-3xl">Thanks! 🎉</p>
+            <p className="mt-3 text-muted-foreground">Sign-up isn't saved yet — this is a preview. Work-email verification opens in v0.3.</p>
+          </div>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); setDone(true); }} className="space-y-4">
+            <SampleBadge>Preview — sign-up opens in v0.3</SampleBadge>
+            <label className="block text-sm font-medium">Your name<input required className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Work email<input required type="email" placeholder="you@company.com" className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Company<input required className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Schools you studied at<input placeholder="e.g. LUMS, ELTE" className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Past employers<input className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Mobile number (iMessage)<input required type="tel" className={`${field} mt-1`} /></label>
+            <button type="submit" className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground">Verify my work email</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
