@@ -61,12 +61,14 @@ function Index() {
           <p className="mt-6 max-w-xl text-lg text-muted-foreground">
             Text Vouch a job link. We find a verified employee who shares your school or past employer and ask them to refer you — in about three texts.
           </p>
-          <div className="mt-8 flex flex-wrap items-center gap-4">
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <StartButton big />
-            <Link to="/try" className="font-medium underline underline-offset-4">No iPhone? Try it in your browser</Link>
+            <Link to="/try" className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-primary/20 bg-card px-5 py-4 text-base font-semibold text-foreground shadow-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
+              Try in your browser <span aria-hidden="true">→</span>
+            </Link>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            Free, always. Works on iMessage.
+            Free, always. Works on iMessage. No iPhone? Try the browser simulation.
             {SITE.linqNumberIsPlaceholder && " Real texting goes live in v0.2."}
           </p>
           <ScanToText className="mt-6 hidden max-w-md md:flex" />

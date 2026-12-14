@@ -51,6 +51,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.2.1",
+    date: "December 14, 2026",
+    title: "From feedback",
+    fromFeedback: true,
+    items: [
+      "Made Try in your browser a clear secondary button beside Text START on the first screen, based on Merry Shipmas builder feedback from duc-115.",
+      "Kept Text START as the primary action for the Linq challenge, with a clearly labelled browser simulation for visitors without an iPhone.",
+    ],
+  },
+  {
     version: "v0.2",
     date: "December 14, 2026",
     title: "Real Texts",
