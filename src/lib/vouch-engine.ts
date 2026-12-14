@@ -47,6 +47,7 @@ export type BrainSession = {
   job?: JobEvaluation;
   referralStatus?: "pending" | "approved" | "flagged" | "declined";
   reported?: boolean;
+  optedOut?: boolean;
   processedMessageIds: string[];
   updatedAt: number;
 };
@@ -57,6 +58,8 @@ export type BrainRequest = {
   role?: "seeker" | "referrer";
   channel?: "web" | "linq";
   messageId?: string;
+  resolvedJobTitle?: string;
+  resolvedJobBlocked?: boolean;
 };
 
 export type BrainResponse = {
@@ -67,7 +70,7 @@ export type BrainResponse = {
   referrerPreview?: string;
   seekerNotification?: string;
   duplicate?: boolean;
-  simulation: true;
+  simulation: boolean;
   privacyNotice: string;
 };
 
@@ -502,6 +505,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   const text = (req.message ?? "").trim();
   const cmd = text.toUpperCase();
   const role = req.role ?? "seeker";
+  const isLinq = req.channel === "linq";
   const privacyNotice =
     "Candidate contact details and CV stay private until a verified referrer replies YES.";
 
@@ -514,7 +518,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         stage: session.stage,
         replies: [],
         duplicate: true,
-        simulation: true,
+        simulation: !isLinq,
         privacyNotice,
       };
     }
@@ -522,6 +526,18 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     if (session.processedMessageIds.length > MAX_MESSAGE_IDS) {
       session.processedMessageIds.shift();
     }
+  }
+
+  // Respect STOP opt-out unless user explicitly sends START again
+  if (session.optedOut && cmd !== "START" && cmd !== "DELETE") {
+    return {
+      ok: true,
+      sessionId,
+      stage: session.stage,
+      replies: [],
+      simulation: !isLinq,
+      privacyNotice,
+    };
   }
 
   const namesToMask = session.profile?.name ? [session.profile.name] : [];
@@ -545,7 +561,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       stage: session.stage,
       replies,
       ...extra,
-      simulation: true,
+      simulation: !isLinq,
       privacyNotice,
     };
   };
@@ -555,6 +571,13 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   }
 
   // Global trust & safety commands
+  if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
+    session.optedOut = true;
+    return finish([
+      "Got it — you won't receive more texts from Vouch. Text START anytime if you'd like to come back.",
+    ]);
+  }
+
   if (cmd === "REPORT" || isSuspiciousPaymentMessage(text)) {
     session.reported = true;
     return finish([
@@ -566,6 +589,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.profile;
     delete session.job;
     delete session.referralStatus;
+    delete session.optedOut;
     session.stage = "idle";
     return finish([
       "Done. Your Vouch profile and conversation data have been deleted. Text START anytime if you want to begin again.",
@@ -624,6 +648,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     session.stage = "onboarding";
     delete session.job;
     delete session.referralStatus;
+    delete session.optedOut;
     return finish([
       "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
     ]);
@@ -677,10 +702,15 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
             "That doesn't look like a valid job link. Please send an https:// link from a company career page or approved job board.",
           ]);
         }
-        if (urlCheck.blocked) {
+        if (
+          urlCheck.blocked ||
+          req.resolvedJobBlocked ||
+          !urlCheck.companyName ||
+          urlCheck.companyName === "this company"
+        ) {
           session.stage = "awaiting_paste";
           return finish([
-            "I couldn't open that job page. Please paste the job title, company, and description here, and I'll check it for you.",
+            "I couldn't open or read the company from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
           ]);
         }
         if (!urlCheck.supported) {
@@ -693,7 +723,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         const evaluation = evaluateJobAndMatch(
           profile,
           urlCheck.companyName ?? "this company",
-          urlCheck.titleGuess ?? "Product Role",
+          req.resolvedJobTitle ?? urlCheck.titleGuess ?? "Product Role",
           text,
         );
         session.job = evaluation;
@@ -761,9 +791,12 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         session.stage = "sent";
         session.referralStatus = "pending";
         const referrerPreview = buildReferrerPreview(session.profile, session.job);
+        const simSuffix = isLinq
+          ? ""
+          : " (In this simulation, you can also test the referrer's side by replying YES, FLAG, or NO.)";
         return finish(
           [
-            "Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond. (In this v0.1 simulation, you can also test the referrer's side by replying YES, FLAG, or NO.)",
+            `Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond.${simSuffix}`,
           ],
           { referrerPreview },
         );

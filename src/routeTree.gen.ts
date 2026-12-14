@@ -19,6 +19,7 @@ import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiBrainRouteImport } from './routes/api/brain'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiTurnsRouteImport } from './routes/api/turns'
+import { Route as ApiWebhooksLinqRouteImport } from './routes/api/webhooks/linq'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +71,11 @@ const ApiTurnsRoute = ApiTurnsRouteImport.update({
   path: '/api/turns',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksLinqRoute = ApiWebhooksLinqRouteImport.update({
+  id: '/api/webhooks/linq',
+  path: '/api/webhooks/linq',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
   '/api/turns': typeof ApiTurnsRoute
+  '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
   '/api/turns': typeof ApiTurnsRoute
+  '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
   '/api/turns': typeof ApiTurnsRoute
+  '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | '/api/brain'
     | '/api/health'
     | '/api/turns'
+    | '/api/webhooks/linq'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/api/brain'
     | '/api/health'
     | '/api/turns'
+    | '/api/webhooks/linq'
   id:
     | '__root__'
     | '/'
@@ -145,6 +156,7 @@ export interface FileRouteTypes {
     | '/api/brain'
     | '/api/health'
     | '/api/turns'
+    | '/api/webhooks/linq'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -158,6 +170,7 @@ export interface RootRouteChildren {
   ApiBrainRoute: typeof ApiBrainRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiTurnsRoute: typeof ApiTurnsRoute
+  ApiWebhooksLinqRoute: typeof ApiWebhooksLinqRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -232,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTurnsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/linq': {
+      id: '/api/webhooks/linq'
+      path: '/api/webhooks/linq'
+      fullPath: '/api/webhooks/linq'
+      preLoaderRoute: typeof ApiWebhooksLinqRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -246,6 +266,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBrainRoute: ApiBrainRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiTurnsRoute: ApiTurnsRoute,
+  ApiWebhooksLinqRoute: ApiWebhooksLinqRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
