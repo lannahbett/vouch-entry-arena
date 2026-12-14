@@ -79,7 +79,7 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
   {
     version: "v0.3",
-    date: "December 15, 2026",
+    date: "December 14, 2026",
     title: "Both Sides",
     items: [
       "Insider preview: see the exact text a referrer receives and try YES, FLAG or NO.",
