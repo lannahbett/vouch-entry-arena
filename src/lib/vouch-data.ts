@@ -56,6 +56,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.3.2",
+    date: "December 15, 2026",
+    title: "Natural Texting",
+    items: [
+      "Natural free-text iMessage onboarding: start with Hi, a full intro sentence, or a job link — no rigid comma format required.",
+      "Multi-message onboarding remembers partial details (including recent graduates and students) and automatically evaluates a job link sent first.",
+      "Understands natural phrases like 'go ahead', 'how do I improve my fit?', and conversational YES / FLAG / NO referrer replies.",
+      "Answers mid-flow questions ('is this free?', 'is my CV private?', 'which companies?') without losing your place in the conversation.",
+    ],
+  },
+  {
     version: "v0.3.1",
     date: "December 14, 2026",
     title: "Clearer Vouch",

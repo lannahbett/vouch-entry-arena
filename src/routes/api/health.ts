@@ -6,7 +6,7 @@ export function handleHealthGet(): Response {
     {
       ok: true,
       service: "vouch",
-      version: "0.3.1",
+      version: "0.3.2",
       status: "healthy",
       linqConfigured: hasServerEnv("LINQ_API_KEY") && hasServerEnv("LINQ_WEBHOOK_SECRET"),
       telemetryConfigured: hasServerEnv("MS_INGEST_KEY"),
