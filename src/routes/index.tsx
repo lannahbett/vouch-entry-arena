@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { MessageCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { PhoneFrame, Bubble } from "@/components/phone-chat";
+import { ScanToText } from "@/components/scan-to-text";
+import { TrustPromises } from "@/components/trust-promises";
 import { SITE, smsStartHref, SAMPLE_COMPANIES, type Turn } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/")({
@@ -24,10 +26,15 @@ const DEMO: Turn[] = [
   { from: "vouch", text: "Great news! 🎉 Your Acme connection has agreed to refer you." },
 ];
 
+const JOURNEY = [
+  { title: `Text START to ${SITE.linqNumberDisplay}`, body: "No app, no account. Just a text.", sample: { from: "seeker", text: "START" } },
+  { title: "Answer 3 quick texts", body: "Your name, last school and most recent employer.", sample: { from: "seeker", text: "Sara, LUMS, Careem" } },
+  { title: "Paste a job link", body: "We read the role and match you with an insider.", sample: { from: "seeker", text: "https://careers.acme.com/jobs/123" } },
+] satisfies { title: string; body: string; sample: Turn }[];
+
 const STEPS = [
-  { icon: MessageCircle, title: "Text START", body: "Tell us your name, last school and last employer. No account, no CV needed." },
-  { icon: Sparkles, title: "Send a job link", body: "Vouch reads the role and tells you how well you fit — strengths and gaps." },
-  { icon: Users, title: "Meet a real connection", body: "We find a verified employee who studied or worked where you did." },
+  { icon: Sparkles, title: "We check your fit", body: "Vouch tells you how well you match the role — strengths and gaps." },
+  { icon: Users, title: "We find a real connection", body: "A verified employee who studied or worked where you did." },
   { icon: ShieldCheck, title: "They reply YES", body: "Only then do they see your details and CV. You get a text the moment it happens." },
 ];
 
@@ -62,6 +69,7 @@ function Index() {
             Free, always. Works on iMessage.
             {SITE.linqNumberIsPlaceholder && " Real texting goes live in v0.2."}
           </p>
+          <ScanToText className="mt-6 hidden max-w-md md:flex" />
         </div>
         <PhoneFrame>
           <div className="space-y-2 p-4">
@@ -70,10 +78,24 @@ function Index() {
         </PhoneFrame>
       </section>
 
+      <section className="mx-auto max-w-6xl px-5 pb-16">
+        <h2 className="font-display text-3xl font-semibold md:text-4xl">Get started in 3 texts</h2>
+        <ol className="mt-8 grid gap-6 md:grid-cols-3">
+          {JOURNEY.map((j, i) => (
+            <li key={j.title} className="rounded-3xl border bg-card p-6">
+              <span className="font-display text-4xl text-accent">{i + 1}</span>
+              <h3 className="mt-2 text-lg font-semibold">{j.title}</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{j.body}</p>
+              <div className="mt-4"><Bubble turn={j.sample} /></div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       <section className="border-y bg-primary text-primary-foreground">
         <div className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="font-display text-3xl font-semibold md:text-4xl">How Vouch works</h2>
-          <div className="mt-10 grid gap-8 md:grid-cols-4">
+          <h2 className="font-display text-3xl font-semibold md:text-4xl">What happens next</h2>
+          <div className="mt-10 grid gap-8 md:grid-cols-3">
             {STEPS.map((s, i) => (
               <div key={s.title}>
                 <div className="flex items-center gap-3">
@@ -104,16 +126,10 @@ function Index() {
       </section>
 
       <section className="mx-auto grid max-w-6xl gap-6 px-5 pb-20 md:grid-cols-3">
-        {[
-          ["Private until YES", "Referrers see a short summary. Your contact details and CV are shared only after they agree."],
-          ["Verified people only", "Every referrer confirms their work email before they get a single request."],
-          ["Always free", "You never pay for a referral, and we never pay referrers. If anyone asks for money, text REPORT."],
-        ].map(([t, b]) => (
-          <div key={t} className="rounded-3xl border bg-card p-6">
-            <h3 className="font-display text-xl font-semibold">{t}</h3>
-            <p className="mt-2 text-muted-foreground">{b}</p>
-          </div>
-        ))}
+        <div className="md:col-span-3">
+          <h2 className="font-display text-3xl font-semibold md:text-4xl">Trust &amp; safety</h2>
+          <TrustPromises className="mt-8" />
+        </div>
         <div className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-secondary p-6 md:col-span-3 md:flex-row md:items-center">
           <p className="font-display text-2xl">Work somewhere great? Help someone from your school get in.</p>
           <Link to="/refer" className="rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">Become a referrer</Link>

@@ -7,6 +7,8 @@
 export const SITE = {
   /** Linq number the Text START button opens (E.164). */
   linqNumber: "+14152943539",
+  /** Human-readable form of linqNumber. */
+  linqNumberDisplay: "+1 (415) 294-3539",
   linqNumberIsPlaceholder: false,
   startMessage: "START",
 };

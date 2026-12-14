@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
+import { TrustPromises } from "@/components/trust-promises";
 
 export const Route = createFileRoute("/refer")({
   head: () => ({
@@ -21,6 +22,7 @@ const field = "w-full rounded-xl border bg-background px-4 py-2.5 outline-hidden
 function Refer() {
   const [done, setDone] = useState(false);
   return (
+    <>
     <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
       <div>
         <PageIntro eyebrow="For employees" title="Open a door for someone like you">
@@ -58,5 +60,10 @@ function Refer() {
         )}
       </div>
     </div>
+    <section className="mx-auto max-w-6xl px-5 pb-20">
+      <h2 className="font-display text-3xl font-semibold">Our promises to you and every candidate</h2>
+      <TrustPromises className="mt-8" />
+    </section>
+    </>
   );
 }

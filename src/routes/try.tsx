@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
+import { ScanToText } from "@/components/scan-to-text";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import { API, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
 
@@ -134,6 +135,7 @@ function TryPage() {
         <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
           Start over
         </button>
+        <ScanToText title="Prefer real texts? Scan this" className="mt-8 hidden max-w-md md:flex" />
       </div>
       <PhoneFrame>
         <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
