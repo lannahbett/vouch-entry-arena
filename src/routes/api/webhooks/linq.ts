@@ -2,7 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { parseLinqWebhookPayload, sendLinqReply, verifyLinqWebhookSignature } from "@/lib/linq";
 import { getServerEnv, hasServerEnv } from "@/lib/server-env";
 import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
-import { processBrainMessage } from "@/lib/vouch-engine";
+import { handleRealReferrerDecision, processBrainMessage } from "@/lib/vouch-engine";
+import {
+  findPendingReferralForReferrerPhone,
+  markReferrerOptedOutByPhone,
+} from "@/lib/vouch-store";
 
 export type LinqWebhookDeps = {
   webhookSecret?: string;
@@ -83,27 +87,11 @@ export async function handleLinqWebhookPost(
   const msIngestKey = deps.msIngestKey ?? getServerEnv("MS_INGEST_KEY");
   const msProjectId = deps.msProjectId ?? getServerEnv("MS_PROJECT_ID");
   const apiKey = deps.apiKey ?? getServerEnv("LINQ_API_KEY");
+  const upperText = parsed.text.trim().toUpperCase();
 
-  // Derive a privacy-safe hashed session key from senderHandle so raw phone numbers are never stored in logs
-  const sessionSecret = msIngestKey ?? webhookSecret;
-  const senderKey = parsed.senderHandle
-    ? await hashSenderId(parsed.senderHandle, sessionSecret)
-    : `chat_${parsed.chatId ?? parsed.eventId}`;
-
-  const brainResult = processBrainMessage({
-    sessionId: `linq:${senderKey}`,
-    message: parsed.text,
-    role: "seeker",
-    channel: "linq",
-    messageId: parsed.eventId,
-  });
-
-  // Duplicate webhook delivery: already processed -> 200 OK without sending duplicate replies
-  if (brainResult.duplicate) {
-    return Response.json(
-      { ok: true, duplicate: true, eventId: parsed.eventId },
-      { status: 200, headers: { "cache-control": "no-store" } },
-    );
+  // Honor STOP for verified referrers as well as seekers
+  if ((upperText === "STOP" || upperText === "UNSUBSCRIBE") && parsed.senderHandle) {
+    markReferrerOptedOutByPhone(parsed.senderHandle);
   }
 
   // Report privacy-safe HMAC-hashed user to Merry Shipmas (channel: "linq")
@@ -116,8 +104,91 @@ export async function handleLinqWebhookPost(
       })
     : Promise.resolve({ sent: false, skippedReason: "No sender handle" });
 
-  // Send outbound replies through Linq Partner API v3
+  // 1. Check if this inbound text is a real verified referrer answering YES / FLAG / NO
+  if (
+    parsed.senderHandle &&
+    (upperText === "YES" || upperText === "FLAG" || upperText === "NO") &&
+    findPendingReferralForReferrerPhone(parsed.senderHandle)
+  ) {
+    const decisionResult = handleRealReferrerDecision({
+      referrerPhone: parsed.senderHandle,
+      decision: upperText,
+      ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}),
+    });
+
+    if (decisionResult) {
+      let repliedCount = 0;
+      let seekerNotified = false;
+
+      if (apiKey) {
+        const refSend = await sendLinqReply({
+          apiKey,
+          ...(parsed.chatId ? { chatId: parsed.chatId } : {}),
+          toHandle: parsed.senderHandle,
+          text: decisionResult.referrerReply,
+          idempotencyKey: `${parsed.eventId}-ref`,
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        });
+        if (refSend.ok) repliedCount += 1;
+
+        if (decisionResult.seekerNotify.chatId || decisionResult.seekerNotify.phone) {
+          const seekerSend = await sendLinqReply({
+            apiKey,
+            ...(decisionResult.seekerNotify.chatId
+              ? { chatId: decisionResult.seekerNotify.chatId }
+              : {}),
+            ...(decisionResult.seekerNotify.phone
+              ? { toHandle: decisionResult.seekerNotify.phone }
+              : {}),
+            text: decisionResult.seekerNotify.text,
+            idempotencyKey: `${parsed.eventId}-seeker`,
+            ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+          });
+          seekerNotified = seekerSend.ok;
+        }
+      }
+
+      const telemetry = await telemetryPromise;
+      return Response.json(
+        {
+          ok: true,
+          mode: "referrer_decision",
+          decision: decisionResult.decision,
+          eventId: parsed.eventId,
+          repliedCount,
+          seekerNotified,
+          telemetrySent: telemetry.sent,
+        },
+        { status: 200, headers: { "cache-control": "no-store" } },
+      );
+    }
+  }
+
+  // 2. Otherwise process as a seeker (or employer PILOT) conversation
+  const sessionSecret = msIngestKey ?? webhookSecret;
+  const senderKey = parsed.senderHandle
+    ? await hashSenderId(parsed.senderHandle, sessionSecret)
+    : `chat_${parsed.chatId ?? parsed.eventId}`;
+
+  const brainResult = processBrainMessage({
+    sessionId: `linq:${senderKey}`,
+    message: parsed.text,
+    role: "seeker",
+    channel: "linq",
+    messageId: parsed.eventId,
+    ...(parsed.chatId ? { seekerChatId: parsed.chatId } : {}),
+    ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
+  });
+
+  if (brainResult.duplicate) {
+    return Response.json(
+      { ok: true, duplicate: true, eventId: parsed.eventId },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   let repliedCount = 0;
+  let referrerNotified = false;
   let sendError: string | undefined;
 
   if (apiKey && brainResult.replies.length > 0) {
@@ -140,6 +211,21 @@ export async function handleLinqWebhookPost(
     }
   }
 
+  // If ASK matched a real verified referrer, dispatch the anonymous request to their iMessage line
+  if (apiKey && brainResult.realReferrerDispatch) {
+    const dispatchRes = await sendLinqReply({
+      apiKey,
+      toHandle: brainResult.realReferrerDispatch.toPhone,
+      text: brainResult.realReferrerDispatch.text,
+      idempotencyKey: `req-${brainResult.realReferrerDispatch.requestId}`,
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+    referrerNotified = dispatchRes.ok;
+    if (!dispatchRes.ok && !sendError) {
+      sendError = dispatchRes.error ?? `Referrer notify HTTP ${dispatchRes.status}`;
+    }
+  }
+
   const telemetry = await telemetryPromise;
 
   return Response.json(
@@ -148,6 +234,7 @@ export async function handleLinqWebhookPost(
       eventId: parsed.eventId,
       stage: brainResult.stage,
       repliedCount,
+      referrerNotified,
       telemetrySent: telemetry.sent,
       ...(sendError ? { replyWarning: sendError } : {}),
     },

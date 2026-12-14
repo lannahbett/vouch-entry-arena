@@ -22,6 +22,10 @@ export const API = {
   health: "/api/health",
   turns: "/api/turns",
   brain: "/api/brain",
+  referrers: "/api/referrers",
+  verifyReferrer: "/api/referrers/verify",
+  companies: "/api/companies",
+  metrics: "/api/metrics",
 };
 
 export type ConnectorCompany = {

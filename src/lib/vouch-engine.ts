@@ -7,6 +7,20 @@
  */
 
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
+import {
+  createReferralRequest,
+  findPendingReferralForReferrerPhone,
+  findVerifiedReferrerMatch,
+  getVerifiedConnectorCompanies,
+  recordPilotLead,
+  recordSeekerOnboarded,
+  resetStoreForTests,
+  resolveReferralRequest,
+  type ReferralRequestRecord,
+  type ReferrerRecord,
+} from "./vouch-store";
+
+const PUBLIC_ORIGIN = "https://vouch-entry-arena.lovable.app";
 
 export type BrainStage =
   | "idle"
@@ -17,7 +31,8 @@ export type BrainStage =
   | "sent"
   | "referred"
   | "flagged"
-  | "declined";
+  | "declined"
+  | "pilot_intake";
 
 export type SeekerProfile = {
   name: string;
@@ -38,6 +53,7 @@ export type JobEvaluation = {
   matchedBy?: "school" | "employer";
   matchedValue?: string;
   referrerAlias?: string;
+  realReferrer?: ReferrerRecord;
 };
 
 export type BrainSession = {
@@ -58,8 +74,16 @@ export type BrainRequest = {
   role?: "seeker" | "referrer";
   channel?: "web" | "linq";
   messageId?: string;
+  seekerChatId?: string;
+  seekerPhone?: string;
   resolvedJobTitle?: string;
   resolvedJobBlocked?: boolean;
+};
+
+export type ReferrerDispatch = {
+  requestId: string;
+  toPhone: string;
+  text: string;
 };
 
 export type BrainResponse = {
@@ -69,6 +93,7 @@ export type BrainResponse = {
   replies: string[];
   referrerPreview?: string;
   seekerNotification?: string;
+  realReferrerDispatch?: ReferrerDispatch;
   duplicate?: boolean;
   simulation: boolean;
   privacyNotice: string;
@@ -222,6 +247,7 @@ export function getRedactedTurns(limit = 5): {
 export function resetEngineStateForTests() {
   sessions.clear();
   recentTurns.length = 0;
+  resetStoreForTests();
 }
 
 function getOrCreateSession(sessionId: string): BrainSession {
@@ -271,6 +297,20 @@ function isSupportedJobUrl(raw: string): {
 
   if (fullLower.includes("blocked") || fullLower.includes("403")) {
     return { validUrl: true, supported: true, blocked: true, host };
+  }
+
+  // Match live verified connector company domains first
+  for (const liveCo of getVerifiedConnectorCompanies()) {
+    if (host === liveCo.companyDomain || host.endsWith(`.${liveCo.companyDomain}`)) {
+      return {
+        validUrl: true,
+        supported: true,
+        blocked: false,
+        host,
+        companyName: liveCo.name,
+        titleGuess: inferTitleFromPath(parsed.pathname, liveCo.name),
+      };
+    }
   }
 
   // Match known sample connector company domains directly
@@ -375,8 +415,16 @@ function extractFromPastedDescription(text: string): {
     };
   }
 
-  // Check if any known connector company name is mentioned
+  // Check if any live verified or sample connector company name is mentioned
   const lower = trimmed.toLowerCase();
+  for (const c of getVerifiedConnectorCompanies()) {
+    if (lower.includes(c.name.toLowerCase())) {
+      return {
+        company: c.name,
+        title: inferTitleFromPath(lower, c.name),
+      };
+    }
+  }
   for (const c of SAMPLE_COMPANIES) {
     if (lower.includes(c.name.toLowerCase())) {
       return {
@@ -394,36 +442,59 @@ function evaluateJobAndMatch(
   companyName: string,
   title: string,
   url?: string,
+  hostHint?: string,
 ): JobEvaluation {
   const targetCompany = normalize(companyName);
   const seekerSchool = normalize(profile.school);
   const seekerEmployer = normalize(profile.employer);
 
-  const companyReferrers = SAMPLE_REFERRERS.filter(
-    (r) =>
-      normalize(r.company) === targetCompany ||
-      normalize(r.company).includes(targetCompany) ||
-      targetCompany.includes(normalize(r.company)),
-  );
-
   let matchedBy: "school" | "employer" | undefined;
   let matchedValue: string | undefined;
   let referrerAlias: string | undefined;
+  let realReferrer: ReferrerRecord | undefined;
+  let resolvedCompany = companyName;
 
-  for (const ref of companyReferrers) {
-    const schoolHit = ref.schools.find((s) => normalize(s) === seekerSchool);
-    if (schoolHit) {
-      matchedBy = "school";
-      matchedValue = schoolHit;
-      referrerAlias = ref.alias;
-      break;
+  // 1. Prioritize real verified referrers registered in v0.3
+  const liveMatch = findVerifiedReferrerMatch({
+    companyName,
+    ...(hostHint ? { companyDomainHint: hostHint } : {}),
+    seekerSchool: profile.school,
+    seekerEmployer: profile.employer,
+  });
+
+  if (liveMatch) {
+    realReferrer = liveMatch.referrer;
+    matchedBy = liveMatch.matchedBy;
+    matchedValue = liveMatch.matchedValue;
+    referrerAlias = `Verified ${liveMatch.referrer.company} employee`;
+    resolvedCompany = liveMatch.referrer.company;
+  } else {
+    // 2. Fallback to sample referrers for demo/simulation
+    const companyReferrers = SAMPLE_REFERRERS.filter(
+      (r) =>
+        normalize(r.company) === targetCompany ||
+        normalize(r.company).includes(targetCompany) ||
+        targetCompany.includes(normalize(r.company)),
+    );
+    if (companyReferrers[0]) {
+      resolvedCompany = companyReferrers[0].company;
     }
-    const empHit = ref.pastEmployers.find((e) => normalize(e) === seekerEmployer);
-    if (empHit) {
-      matchedBy = "employer";
-      matchedValue = empHit;
-      referrerAlias = ref.alias;
-      break;
+
+    for (const ref of companyReferrers) {
+      const schoolHit = ref.schools.find((s) => normalize(s) === seekerSchool);
+      if (schoolHit) {
+        matchedBy = "school";
+        matchedValue = schoolHit;
+        referrerAlias = ref.alias;
+        break;
+      }
+      const empHit = ref.pastEmployers.find((e) => normalize(e) === seekerEmployer);
+      if (empHit) {
+        matchedBy = "employer";
+        matchedValue = empHit;
+        referrerAlias = ref.alias;
+        break;
+      }
     }
   }
 
@@ -452,7 +523,7 @@ function evaluateJobAndMatch(
 
   const evaluation: JobEvaluation = {
     title,
-    company: companyReferrers[0]?.company ?? companyName,
+    company: resolvedCompany,
     fitPercent,
     strengths,
     gaps,
@@ -462,6 +533,7 @@ function evaluateJobAndMatch(
   if (matchedBy !== undefined) evaluation.matchedBy = matchedBy;
   if (matchedValue !== undefined) evaluation.matchedValue = matchedValue;
   if (referrerAlias !== undefined) evaluation.referrerAlias = referrerAlias;
+  if (realReferrer !== undefined) evaluation.realReferrer = realReferrer;
 
   return evaluation;
 }
@@ -549,7 +621,11 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
   const finish = (
     replies: string[],
-    extra?: { referrerPreview?: string; seekerNotification?: string },
+    extra?: {
+      referrerPreview?: string;
+      seekerNotification?: string;
+      realReferrerDispatch?: ReferrerDispatch;
+    },
   ): BrainResponse => {
     const mask = session.profile?.name ? [session.profile.name] : [];
     for (const r of replies) {
@@ -643,6 +719,15 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     return finish([referrerReply, seekerNotification], { seekerNotification });
   }
 
+  // Employer Founding Partner Pilot command (from /pricing "Apply for the pilot — text PILOT")
+  if (cmd === "PILOT") {
+    session.stage = "pilot_intake";
+    delete session.optedOut;
+    return finish([
+      "Welcome to the Vouch Founding Partner Pilot ($49 one-time, runs until Mar 31, 2027). Reply with your company name and work email so we can set up your verified team badge and weekly partner report.",
+    ]);
+  }
+
   // Start / restart seeker conversation
   if (cmd === "START") {
     session.stage = "onboarding";
@@ -657,6 +742,14 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   switch (session.stage) {
     case "idle":
       return finish(["Text START to begin. 🙂"]);
+
+    case "pilot_intake": {
+      recordPilotLead(sessionId, text);
+      session.stage = "idle";
+      return finish([
+        `Thanks! We saved your Founding Partner Pilot request. Our team will reach out shortly, and your employees can already verify their work email at ${PUBLIC_ORIGIN}/refer.`,
+      ]);
+    }
 
     case "onboarding": {
       const parts = text
@@ -673,6 +766,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       }
       session.profile = { name, school, employer };
       session.stage = "awaiting_job";
+      recordSeekerOnboarded(sessionId);
       return finish([
         `Thanks, ${name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
       ]);
@@ -725,6 +819,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           urlCheck.companyName ?? "this company",
           req.resolvedJobTitle ?? urlCheck.titleGuess ?? "Product Role",
           text,
+          urlCheck.host,
         );
         session.job = evaluation;
 
@@ -791,14 +886,45 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         session.stage = "sent";
         session.referralStatus = "pending";
         const referrerPreview = buildReferrerPreview(session.profile, session.job);
-        const simSuffix = isLinq
-          ? ""
-          : " (In this simulation, you can also test the referrer's side by replying YES, FLAG, or NO.)";
+
+        let realReferrerDispatch: ReferrerDispatch | undefined;
+        if (session.job.realReferrer && session.job.matchedBy && session.job.matchedValue) {
+          const created = createReferralRequest({
+            seekerSessionId: sessionId,
+            ...(req.seekerChatId ? { seekerChatId: req.seekerChatId } : {}),
+            ...(req.seekerPhone ? { seekerPhone: req.seekerPhone } : {}),
+            seekerName: session.profile.name,
+            seekerSchool: session.profile.school,
+            seekerEmployer: session.profile.employer,
+            referrer: session.job.realReferrer,
+            jobTitle: session.job.title,
+            jobCompany: session.job.company,
+            ...(session.job.url ? { jobUrl: session.job.url } : {}),
+            fitPercent: session.job.fitPercent,
+            strengths: session.job.strengths,
+            gaps: session.job.gaps,
+            matchedBy: session.job.matchedBy,
+            matchedValue: session.job.matchedValue,
+          });
+          realReferrerDispatch = {
+            requestId: created.id,
+            toPhone: created.referrerPhone,
+            text: referrerPreview,
+          };
+        }
+
+        const simSuffix =
+          isLinq || realReferrerDispatch
+            ? ""
+            : " (In this simulation, you can also test the referrer's side by replying YES, FLAG, or NO.)";
         return finish(
           [
             `Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond.${simSuffix}`,
           ],
-          { referrerPreview },
+          {
+            referrerPreview,
+            ...(realReferrerDispatch ? { realReferrerDispatch } : {}),
+          },
         );
       }
       return finish(["Reply ASK to request a referral or TIPS to improve your fit first."]);
@@ -816,4 +942,97 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         "This referral flow is complete. Send START to try another role, or check /companies for more connector companies.",
       ]);
   }
+}
+
+export type RealReferrerDecisionResult = {
+  request: ReferralRequestRecord;
+  decision: "YES" | "FLAG" | "NO";
+  referrerReply: string;
+  seekerNotify: {
+    chatId?: string;
+    phone?: string;
+    text: string;
+  };
+};
+
+/**
+ * Resolves a live verified referrer's YES / FLAG / NO text reply and builds both
+ * the referrer's confirmation (with consent-gated or contact-free link) and the seeker's update.
+ */
+export function handleRealReferrerDecision(params: {
+  referrerPhone: string;
+  decision: "YES" | "FLAG" | "NO";
+  nowMs?: number;
+}): RealReferrerDecisionResult | null {
+  const pending = findPendingReferralForReferrerPhone(params.referrerPhone);
+  if (!pending) return null;
+
+  const resolved = resolveReferralRequest(pending.id, params.decision, params.nowMs);
+  if (!resolved) return null;
+
+  recordTurn("referrer", params.decision, [resolved.seekerName]);
+
+  const seekerSession = sessions.get(resolved.seekerSessionId);
+  const company = resolved.jobCompany;
+  let referrerReply: string;
+  let seekerText: string;
+
+  if (params.decision === "YES") {
+    if (seekerSession) {
+      seekerSession.stage = "referred";
+      seekerSession.referralStatus = "approved";
+    }
+    const handoffUrl = `${PUBLIC_ORIGIN}/api/referrals/handoff?token=${resolved.handoffToken}`;
+    referrerReply = [
+      "Thank you for helping! 🎉",
+      "",
+      `Here are ${resolved.seekerName}'s details through a secure link: ${handoffUrl}`,
+      `Please submit the candidate through ${company}'s official referral portal so your company's referral policy and bonus process are respected.`,
+      "",
+      "You have earned a Connector badge!",
+    ].join("\n");
+    seekerText = `Great news! 🎉 Your ${company} connection has agreed to refer you.\n\nYour next step is to follow up through ${company}'s official application process.`;
+  } else if (params.decision === "FLAG") {
+    if (seekerSession) {
+      seekerSession.stage = "flagged";
+      seekerSession.referralStatus = "flagged";
+    }
+    const summaryUrl = `${PUBLIC_ORIGIN}/api/referrals/summary?token=${resolved.summaryToken}`;
+    referrerReply = [
+      `Thanks! Here is a secure summary link you can forward to your recruiter or hiring team: ${summaryUrl}`,
+      "It shows the candidate's summary and fit — never their contact details or CV. The recruiter can contact the candidate through Vouch.",
+    ].join("\n\n");
+    seekerText = `Your profile summary was passed to ${company}'s recruiting team. Your contact details remain private.`;
+  } else {
+    if (seekerSession) {
+      seekerSession.stage = "declined";
+      seekerSession.referralStatus = "declined";
+    }
+    const alternate = findVerifiedReferrerMatch({
+      companyName: resolved.jobCompany,
+      companyDomainHint: resolved.companyDomain,
+      seekerSchool: resolved.seekerSchool,
+      seekerEmployer: resolved.seekerEmployer,
+      excludeReferrerIds: [resolved.referrerId],
+    });
+    referrerReply = "No problem — thanks for replying. We won't share anything about you.";
+    seekerText = alternate
+      ? `This ${company} connection can't help right now, but we found another verified connection at ${company}. Reply START to try again.`
+      : `Your ${company} connection can't help right now. Check ${PUBLIC_ORIGIN}/companies for other connector companies, or send another job link.`;
+  }
+
+  recordTurn("vouch", seekerText, [resolved.seekerName]);
+
+  const seekerNotify: RealReferrerDecisionResult["seekerNotify"] = {
+    text: seekerText,
+  };
+  if (resolved.seekerChatId) seekerNotify.chatId = resolved.seekerChatId;
+  if (resolved.seekerPhone) seekerNotify.phone = resolved.seekerPhone;
+
+  return {
+    request: resolved,
+    decision: params.decision,
+    referrerReply,
+    seekerNotify,
+  };
 }

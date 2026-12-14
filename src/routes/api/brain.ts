@@ -55,8 +55,8 @@ export async function handleBrainPost(request: Request): Promise<Response> {
     req.messageId = raw["messageId"];
   }
 
-  const result = processBrainMessage(req);
-  return Response.json(result, {
+  const { realReferrerDispatch: _internalDispatch, ...publicResult } = processBrainMessage(req);
+  return Response.json(publicResult, {
     status: 200,
     headers: { "cache-control": "no-store" },
   });

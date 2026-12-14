@@ -1,0 +1,26 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { SAMPLE_COMPANIES } from "@/lib/vouch-data";
+import { getVerifiedConnectorCompanies } from "@/lib/vouch-store";
+
+export function handleCompaniesGet(): Response {
+  const verified = getVerifiedConnectorCompanies();
+  const hasLive = verified.length > 0;
+  return Response.json(
+    {
+      ok: true,
+      source: hasLive ? "live" : "sample",
+      verifiedCompanyCount: verified.length,
+      companies: hasLive ? verified : SAMPLE_COMPANIES,
+      sampleCompanies: SAMPLE_COMPANIES,
+    },
+    { status: 200, headers: { "cache-control": "no-store" } },
+  );
+}
+
+export const Route = createFileRoute("/api/companies")({
+  server: {
+    handlers: {
+      GET: async () => handleCompaniesGet(),
+    },
+  },
+});
