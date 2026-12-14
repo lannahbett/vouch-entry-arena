@@ -9,6 +9,8 @@
  * Web-standards only (Cloudflare Workers + Vite + Vitest compatible).
  */
 
+import { readPersistentJson, writePersistentJson } from "./persistent-store";
+import { signJsonToken, verifyJsonToken } from "./signed-token";
 import { isWorkEmail, type ConnectorCompany } from "./vouch-data";
 
 export type ReferrerRecord = {
@@ -631,4 +633,115 @@ export function resetStoreForTests(): void {
   referralRequests.clear();
   onboardedSeekerIds.clear();
   pilotLeads.length = 0;
+}
+
+/* ---------- Stateless signed verification tokens + durable snapshot persistence ---------- */
+
+const STORE_SNAPSHOT_KEY = "vouch:store:v1";
+
+type StoreSnapshot = {
+  referrers: ReferrerRecord[];
+  referralRequests: ReferralRequestRecord[];
+  onboardedSeekerIds: string[];
+  pilotLeads: PilotLeadRecord[];
+};
+
+export async function hydrateVouchStore(): Promise<void> {
+  const snap = await readPersistentJson<StoreSnapshot>(STORE_SNAPSHOT_KEY);
+  if (!snap) return;
+  if (Array.isArray(snap.referrers)) {
+    for (const r of snap.referrers) {
+      if (r && typeof r.id === "string") {
+        referrers.set(r.id, r);
+      }
+    }
+  }
+  if (Array.isArray(snap.referralRequests)) {
+    for (const req of snap.referralRequests) {
+      if (req && typeof req.id === "string") {
+        referralRequests.set(req.id, req);
+      }
+    }
+  }
+  if (Array.isArray(snap.onboardedSeekerIds)) {
+    for (const sid of snap.onboardedSeekerIds) {
+      if (typeof sid === "string") onboardedSeekerIds.add(sid);
+    }
+  }
+  if (Array.isArray(snap.pilotLeads)) {
+    const existingIds = new Set(pilotLeads.map((p) => p.id));
+    for (const lead of snap.pilotLeads) {
+      if (lead && typeof lead.id === "string" && !existingIds.has(lead.id)) {
+        pilotLeads.push(lead);
+        existingIds.add(lead.id);
+      }
+    }
+  }
+}
+
+export async function persistVouchStore(): Promise<boolean> {
+  const snap: StoreSnapshot = {
+    referrers: Array.from(referrers.values()),
+    referralRequests: Array.from(referralRequests.values()),
+    onboardedSeekerIds: Array.from(onboardedSeekerIds),
+    pilotLeads: [...pilotLeads],
+  };
+  return writePersistentJson(STORE_SNAPSHOT_KEY, snap);
+}
+
+type SignedPendingReferrerPayload = {
+  kind: "referrer_verify_v1";
+  referrer: ReferrerRecord;
+};
+
+/**
+ * Creates an HMAC-SHA256 signed token carrying the pending referrer registration.
+ * Survives Cloudflare Worker isolate switches so verification NEVER fails with "not found".
+ */
+export async function createReferrerVerificationToken(
+  referrer: ReferrerRecord,
+  secretOverride?: string,
+): Promise<string> {
+  const payload: SignedPendingReferrerPayload = {
+    kind: "referrer_verify_v1",
+    referrer,
+  };
+  return signJsonToken(payload, secretOverride);
+}
+
+/**
+ * Verifies a referrer's 6-digit work-email code using EITHER the in-memory/hydrated store
+ * OR the stateless HMAC-signed `verificationToken` (works across cold Cloudflare Worker isolates!).
+ */
+export async function verifyReferrerCodeStateless(params: {
+  referrerId: string;
+  code: string;
+  verificationToken?: string;
+  nowMs?: number;
+  signingSecret?: string;
+}): Promise<{ ok: true; referrer: ReferrerRecord } | { ok: false; error: string }> {
+  const now = params.nowMs ?? Date.now();
+  await hydrateVouchStore();
+
+  // If the referrer isn't in this Worker isolate's Map, restore them safely from the HMAC-signed token
+  if (!referrers.has(params.referrerId.trim()) && params.verificationToken) {
+    const decoded = await verifyJsonToken<SignedPendingReferrerPayload>(
+      params.verificationToken,
+      params.signingSecret,
+    );
+    if (
+      decoded &&
+      decoded.kind === "referrer_verify_v1" &&
+      decoded.referrer &&
+      decoded.referrer.id === params.referrerId.trim()
+    ) {
+      referrers.set(decoded.referrer.id, decoded.referrer);
+    }
+  }
+
+  const verified = verifyReferrerWorkEmail(params.referrerId, params.code, now);
+  if (verified.ok) {
+    await persistVouchStore();
+  }
+  return verified;
 }

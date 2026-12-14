@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { verifyReferrerWorkEmail } from "@/lib/vouch-store";
+import { verifyReferrerCodeStateless } from "@/lib/vouch-store";
 
 export async function handleReferrerVerifyPost(
   request: Request,
   nowMs?: number,
+  signingSecret?: string,
 ): Promise<Response> {
   let body: unknown;
   try {
@@ -25,6 +26,8 @@ export async function handleReferrerVerifyPost(
   const raw = body as Record<string, unknown>;
   const referrerId = typeof raw["referrerId"] === "string" ? raw["referrerId"] : "";
   const code = typeof raw["code"] === "string" ? raw["code"] : "";
+  const verificationToken =
+    typeof raw["verificationToken"] === "string" ? raw["verificationToken"] : undefined;
 
   if (!referrerId.trim() || !code.trim()) {
     return Response.json(
@@ -33,7 +36,14 @@ export async function handleReferrerVerifyPost(
     );
   }
 
-  const verified = verifyReferrerWorkEmail(referrerId, code, nowMs);
+  const verified = await verifyReferrerCodeStateless({
+    referrerId,
+    code,
+    ...(verificationToken ? { verificationToken } : {}),
+    ...(nowMs !== undefined ? { nowMs } : {}),
+    ...(signingSecret ? { signingSecret } : {}),
+  });
+
   if (!verified.ok) {
     return Response.json(
       { ok: false, error: verified.error },

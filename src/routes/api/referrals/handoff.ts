@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getConsentHandoffByToken } from "@/lib/vouch-store";
+import { getConsentHandoffByToken, hydrateVouchStore } from "@/lib/vouch-store";
 
-export function handleReferralHandoffGet(request: Request): Response {
+export async function handleReferralHandoffGet(request: Request): Promise<Response> {
+  await hydrateVouchStore();
   const token = new URL(request.url).searchParams.get("token") ?? "";
   const handoff = getConsentHandoffByToken(token);
   if (!handoff) {

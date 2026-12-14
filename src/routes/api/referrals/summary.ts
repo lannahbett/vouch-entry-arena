@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getRecruiterSummaryByToken } from "@/lib/vouch-store";
+import { getRecruiterSummaryByToken, hydrateVouchStore } from "@/lib/vouch-store";
 
-export function handleReferralSummaryGet(request: Request): Response {
+export async function handleReferralSummaryGet(request: Request): Promise<Response> {
+  await hydrateVouchStore();
   const token = new URL(request.url).searchParams.get("token") ?? "";
   const summary = getRecruiterSummaryByToken(token);
   if (!summary) {

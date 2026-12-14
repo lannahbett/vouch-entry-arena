@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { getPersistenceMode } from "@/lib/persistent-store";
 import { hasServerEnv } from "@/lib/server-env";
 
 export function handleHealthGet(): Response {
@@ -6,10 +7,12 @@ export function handleHealthGet(): Response {
     {
       ok: true,
       service: "vouch",
-      version: "0.3.2",
+      version: "0.3.3",
       status: "healthy",
       linqConfigured: hasServerEnv("LINQ_API_KEY") && hasServerEnv("LINQ_WEBHOOK_SECRET"),
       telemetryConfigured: hasServerEnv("MS_INGEST_KEY"),
+      emailConfigured: hasServerEnv("BREVO_API_KEY") || hasServerEnv("RESEND_API_KEY"),
+      persistentStore: getPersistenceMode(),
       timestamp: new Date().toISOString(),
     },
     {

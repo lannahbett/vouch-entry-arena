@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getPitchMetrics } from "@/lib/vouch-store";
+import { getPitchMetrics, hydrateVouchStore } from "@/lib/vouch-store";
 
-export function handleMetricsGet(): Response {
+export async function handleMetricsGet(): Promise<Response> {
+  await hydrateVouchStore();
   return Response.json(
     {
       ok: true,

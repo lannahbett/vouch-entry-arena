@@ -6,7 +6,9 @@ import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
 import { handleRealReferrerDecision, processBrainMessage } from "@/lib/vouch-engine";
 import {
   findPendingReferralForReferrerPhone,
+  hydrateVouchStore,
   markReferrerOptedOutByPhone,
+  persistVouchStore,
 } from "@/lib/vouch-store";
 
 export type LinqWebhookDeps = {
@@ -90,9 +92,12 @@ export async function handleLinqWebhookPost(
   const apiKey = deps.apiKey ?? getServerEnv("LINQ_API_KEY");
   const upperText = parsed.text.trim().toUpperCase();
 
+  await hydrateVouchStore();
+
   // Honor STOP for verified referrers as well as seekers
   if ((upperText === "STOP" || upperText === "UNSUBSCRIBE") && parsed.senderHandle) {
     markReferrerOptedOutByPhone(parsed.senderHandle);
+    await persistVouchStore();
   }
 
   // Report privacy-safe HMAC-hashed user to Merry Shipmas (channel: "linq")
@@ -119,6 +124,7 @@ export async function handleLinqWebhookPost(
     });
 
     if (decisionResult) {
+      await persistVouchStore();
       let repliedCount = 0;
       let seekerNotified = false;
 
@@ -188,6 +194,8 @@ export async function handleLinqWebhookPost(
       { status: 200, headers: { "cache-control": "no-store" } },
     );
   }
+
+  await persistVouchStore();
 
   let repliedCount = 0;
   let referrerNotified = false;

@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SAMPLE_COMPANIES } from "@/lib/vouch-data";
-import { getVerifiedConnectorCompanies } from "@/lib/vouch-store";
+import { getVerifiedConnectorCompanies, hydrateVouchStore } from "@/lib/vouch-store";
 
-export function handleCompaniesGet(): Response {
+export async function handleCompaniesGet(): Promise<Response> {
+  await hydrateVouchStore();
   const verified = getVerifiedConnectorCompanies();
   const hasLive = verified.length > 0;
   return Response.json(

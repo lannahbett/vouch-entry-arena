@@ -32,6 +32,7 @@ const field =
 
 type PendingVerification = {
   referrerId: string;
+  verificationToken?: string;
   company: string;
   companyDomain: string;
   emailSent: boolean;
@@ -80,6 +81,7 @@ function Refer() {
         ok?: boolean;
         error?: string;
         referrerId?: string;
+        verificationToken?: string;
         company?: string;
         companyDomain?: string;
         emailSent?: boolean;
@@ -91,6 +93,7 @@ function Refer() {
       }
       setPending({
         referrerId: data.referrerId,
+        ...(data.verificationToken ? { verificationToken: data.verificationToken } : {}),
         company: data.company ?? String(fd.get("company") ?? ""),
         companyDomain: data.companyDomain ?? "",
         emailSent: Boolean(data.emailSent),
@@ -115,6 +118,7 @@ function Refer() {
         body: JSON.stringify({
           referrerId: pending.referrerId,
           code: codeInput.trim(),
+          ...(pending.verificationToken ? { verificationToken: pending.verificationToken } : {}),
         }),
       });
       const data = (await res.json()) as {
@@ -203,8 +207,8 @@ function Refer() {
               </p>
               <p className="text-sm text-muted-foreground">
                 {pending.emailSent
-                  ? `We sent a 6-digit code to your @${pending.companyDomain} inbox. Enter it below to go live.`
-                  : `Confirm your @${pending.companyDomain} registration with the 6-digit code below:`}
+                  ? `We emailed a 6-digit code to your @${pending.companyDomain} inbox (check spam if you don't see it). Enter it below to go live.`
+                  : `Email delivery isn't connected yet — enter the instant 6-digit code below to confirm your @${pending.companyDomain} registration:`}
               </p>
               {pending.verificationCode && (
                 <div className="rounded-2xl bg-secondary p-4 text-center">

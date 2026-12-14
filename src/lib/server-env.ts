@@ -16,6 +16,10 @@ export function setRuntimeEnv(env: unknown): void {
   }
 }
 
+export function getRuntimeBinding(key: string): unknown {
+  return runtimeEnv[key];
+}
+
 export function getServerEnv(key: string): string | undefined {
   const fromBinding = runtimeEnv[key];
   if (typeof fromBinding === "string" && fromBinding.trim().length > 0) {

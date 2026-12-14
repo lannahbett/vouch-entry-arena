@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { processBrainMessage, type BrainRequest } from "@/lib/vouch-engine";
+import { hydrateVouchStore, persistVouchStore } from "@/lib/vouch-store";
 
 const MAX_MESSAGE_LENGTH = 2000;
 
@@ -55,7 +56,9 @@ export async function handleBrainPost(request: Request): Promise<Response> {
     req.messageId = raw["messageId"];
   }
 
+  await hydrateVouchStore();
   const { realReferrerDispatch: _internalDispatch, ...publicResult } = processBrainMessage(req);
+  await persistVouchStore();
   return Response.json(publicResult, {
     status: 200,
     headers: { "cache-control": "no-store" },

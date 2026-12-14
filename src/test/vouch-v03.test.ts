@@ -97,7 +97,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     expect(regBody.verificationCode).toMatch(/^\d{6}$/);
 
     // Before verification, companies stays sample
-    const beforeCo = (await handleCompaniesGet().json()) as { source: string };
+    const beforeCo = (await (await handleCompaniesGet()).json()) as { source: string };
     expect(beforeCo.source).toBe("sample");
 
     // Wrong code rejected
@@ -125,7 +125,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     );
     expect(okVerify.status).toBe(200);
 
-    const afterCo = (await handleCompaniesGet().json()) as {
+    const afterCo = (await (await handleCompaniesGet()).json()) as {
       source: string;
       companies: { name: string; verifiedReferrers: number; sharedSchools: string[] }[];
     };
@@ -134,6 +134,94 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
       name: "Wise",
       verifiedReferrers: 1,
     });
+  });
+
+  it("verifies a referrer statelessly across a cold Worker isolate reset and sends email via Brevo when configured", async () => {
+    let brevoCalled = false;
+    const mockFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://api.brevo.com/v3/smtp/email") {
+        brevoCalled = true;
+        return new Response(JSON.stringify({ messageId: "msg-1" }), { status: 201 });
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const regRes = await handleReferrersPost(
+      new Request("http://localhost/api/referrers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Lannara",
+          email: "lannara@eaton.com",
+          company: "Eaton",
+          schools: "ELTE",
+          phone: "+36301112222",
+        }),
+      }),
+      {
+        brevoApiKey: "xkeysib-test",
+        fromEmail: "vouch@example.com",
+        signingSecret: TEST_WHSEC,
+        fetchImpl: mockFetch,
+        nowMs: BASE_NOW_MS,
+      },
+    );
+    expect(regRes.status).toBe(201);
+    const regBody = (await regRes.json()) as {
+      referrerId: string;
+      verificationToken: string;
+      emailSent: boolean;
+      verificationCode?: string;
+    };
+    expect(brevoCalled).toBe(true);
+    expect(regBody.emailSent).toBe(true);
+    // When email was actually sent, code is NOT leaked in the HTTP response
+    expect(regBody.verificationCode).toBeUndefined();
+    expect(regBody.verificationToken).toBeTruthy();
+
+    // Now test instant-code registration + full in-memory wipe (simulating a different Cloudflare Worker isolate!)
+    const reg2Res = await handleReferrersPost(
+      new Request("http://localhost/api/referrers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Lannara",
+          email: "lannara2@eaton.com",
+          company: "Eaton",
+          schools: "ELTE",
+          phone: "+36301112223",
+        }),
+      }),
+      { signingSecret: TEST_WHSEC, nowMs: BASE_NOW_MS },
+    );
+    const reg2 = (await reg2Res.json()) as {
+      referrerId: string;
+      verificationToken: string;
+      verificationCode: string;
+    };
+
+    // Wipe all in-memory Maps to simulate Cloudflare routing /verify to a brand-new cold Worker isolate
+    resetEngineStateForTests();
+
+    const verifyRes = await handleReferrerVerifyPost(
+      new Request("http://localhost/api/referrers/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          referrerId: reg2.referrerId,
+          code: reg2.verificationCode,
+          verificationToken: reg2.verificationToken,
+        }),
+      }),
+      BASE_NOW_MS + 5000,
+      TEST_WHSEC,
+    );
+    expect(verifyRes.status).toBe(200);
+    const verBody = (await verifyRes.json()) as { verified: boolean; company: string };
+    expect(verBody.verified).toBe(true);
+    expect(verBody.company).toBe("Eaton");
   });
 
   it("routes a real seeker ASK to a verified referrer over Linq, unlocks handoff ONLY on YES, and records pitch metrics", async () => {
@@ -273,7 +361,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     const tokenMatch = annaText.match(/handoff\?token=([a-f0-9]+)/);
     expect(tokenMatch?.[1]).toBeDefined();
 
-    const handoffRes = handleReferralHandoffGet(
+    const handoffRes = await handleReferralHandoffGet(
       new Request(
         `https://vouch-entry-arena.lovable.app/api/referrals/handoff?token=${tokenMatch?.[1]}`,
       ),
@@ -292,7 +380,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     expect(JSON.stringify(saraNotif?.body)).toContain("agreed to refer you");
 
     // 4. Pitch metrics reflect onboarded seeker, request, 100% YES rate, and 0 PII
-    const metricsBody = (await handleMetricsGet().json()) as {
+    const metricsBody = (await (await handleMetricsGet()).json()) as {
       privacySafe: boolean;
       metrics: {
         seekersOnboarded: number;
@@ -411,7 +499,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     expect(sumToken).toBeDefined();
 
     // Summary endpoint returns NO contact info or name
-    const sumRes = handleReferralSummaryGet(
+    const sumRes = await handleReferralSummaryGet(
       new Request(`https://vouch-entry-arena.lovable.app/api/referrals/summary?token=${sumToken}`),
     );
     expect(sumRes.status).toBe(200);
@@ -421,7 +509,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     expect(sumText).not.toContain("+36201112222");
 
     // Handoff endpoint refuses summary token / non-YES request
-    const badHandoff = handleReferralHandoffGet(
+    const badHandoff = await handleReferralHandoffGet(
       new Request(`https://vouch-entry-arena.lovable.app/api/referrals/handoff?token=${sumToken}`),
     );
     expect(badHandoff.status).toBe(404);
@@ -432,7 +520,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     const p2 = processBrainMessage({ sessionId: "emp-1", message: "Acme Labs, hr@acmelabs.io" });
     expect(p2.stage).toBe("idle");
 
-    const metricsBody = (await handleMetricsGet().json()) as {
+    const metricsBody = (await (await handleMetricsGet()).json()) as {
       metrics: { pilotLeads: number; responses: { flag: number } };
     };
     expect(metricsBody.metrics.pilotLeads).toBe(1);
