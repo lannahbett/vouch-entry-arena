@@ -51,6 +51,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.2",
+    date: "December 14, 2026",
+    title: "Real Texts",
+    items: [
+      "Real Linq number +1 (415) 294-3539 is live.",
+      "Scan-to-text QR code for desktop visitors.",
+      "3-step \"Get started\" guide on the home page.",
+      "Trust & safety promises on the home and referrer pages.",
+      "Clearer referrer page: request limits and verification note.",
+    ],
+  },
+  {
     version: "v0.1",
     date: "December 13, 2026",
     title: "It Talks",

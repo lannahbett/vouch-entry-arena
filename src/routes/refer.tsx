@@ -38,6 +38,14 @@ function Refer() {
             </div>
           ))}
         </dl>
+        <div className="mt-8 rounded-3xl bg-secondary p-5">
+          <p className="font-semibold">What it's like</p>
+          <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+            <li>• At most 2 requests a month</li>
+            <li>• Review each candidate by text, one-tap YES / FLAG / NO</li>
+            <li>• No spam, no cold messages, stop any time by texting STOP</li>
+          </ul>
+        </div>
         <p className="mt-8 text-sm text-muted-foreground">Vouch never pays for referrals. Any referral bonus follows your employer's own policy.</p>
       </div>
       <div className="rounded-3xl border bg-card p-6 shadow-soft md:p-8">
@@ -50,9 +58,10 @@ function Refer() {
           <form onSubmit={(e) => { e.preventDefault(); setDone(true); }} className="space-y-4">
             <SampleBadge>Preview — sign-up opens in v0.3</SampleBadge>
             <label className="block text-sm font-medium">Your name<input required className={`${field} mt-1`} /></label>
-            <label className="block text-sm font-medium">Work email<input required type="email" placeholder="you@company.com" className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Work email<input required type="email" placeholder="you@company.com" className={`${field} mt-1`} /><span className="mt-1 block text-xs font-normal text-muted-foreground">We only use your company domain to verify you work there.</span></label>
             <label className="block text-sm font-medium">Company<input required className={`${field} mt-1`} /></label>
-            <label className="block text-sm font-medium">Schools you studied at<input placeholder="e.g. LUMS, ELTE" className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Team or role <span className="font-normal text-muted-foreground">(optional)</span><input placeholder="e.g. Product design" className={`${field} mt-1`} /></label>
+            <label className="block text-sm font-medium">Alumni networks (schools)<input placeholder="e.g. LUMS, ELTE" className={`${field} mt-1`} /><span className="mt-1 block text-xs font-normal text-muted-foreground">We match you with candidates from these schools.</span></label>
             <label className="block text-sm font-medium">Past employers<input className={`${field} mt-1`} /></label>
             <label className="block text-sm font-medium">Mobile number (iMessage)<input required type="tel" className={`${field} mt-1`} /></label>
             <button type="submit" className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground">Verify my work email</button>
