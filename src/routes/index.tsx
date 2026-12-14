@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { MessageCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { PhoneFrame, Bubble } from "@/components/phone-chat";
 import { ScanToText } from "@/components/scan-to-text";
+import { GuidedWalkthrough } from "@/components/guided-walkthrough";
 import { TrustPromises } from "@/components/trust-promises";
 import { SITE, smsStartHref, SAMPLE_COMPANIES, PROBLEM_STATS, type Turn } from "@/lib/vouch-data";
 
@@ -80,6 +81,8 @@ function Index() {
         </PhoneFrame>
       </section>
 
+      <div className="mx-auto max-w-6xl px-5 pb-16"><GuidedWalkthrough /></div>
+
       <section className="mx-auto max-w-6xl px-5 pb-16">
         <h2 className="font-display text-3xl font-semibold md:text-4xl">Why referrals matter</h2>
         <p className="mt-2 max-w-2xl text-muted-foreground">Most applications never reach a person. A referral does — but only if you already know someone. Vouch closes that network gap.</p>
@@ -92,7 +95,7 @@ function Index() {
           ))}
         </dl>
         <p className="mt-4 text-sm text-muted-foreground">
-          <span className="font-semibold text-foreground">Free referral policy:</span> job seekers never pay and insiders are never paid. Employers pay for qualified candidates — <Link to="/companies" hash="employers" className="underline underline-offset-4">how Vouch makes money</Link>.
+          <span className="font-semibold text-foreground">Free referral policy:</span> job seekers never pay and insiders are never paid. Employers pay for qualified candidates — <Link to="/pricing" className="underline underline-offset-4">see pricing</Link> or <Link to="/story" className="underline underline-offset-4">why we built Vouch</Link>.
         </p>
       </section>
 

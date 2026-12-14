@@ -13,8 +13,10 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as CompaniesRouteImport } from './routes/companies'
 import { Route as MirrorRouteImport } from './routes/mirror'
+import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReferRouteImport } from './routes/refer'
+import { Route as StoryRouteImport } from './routes/story'
 import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiBrainRouteImport } from './routes/api/brain'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
@@ -41,6 +43,11 @@ const MirrorRoute = MirrorRouteImport.update({
   path: '/mirror',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -49,6 +56,11 @@ const ProfileRoute = ProfileRouteImport.update({
 const ReferRoute = ReferRouteImport.update({
   id: '/refer',
   path: '/refer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StoryRoute = StoryRouteImport.update({
+  id: '/story',
+  path: '/story',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TryRoute = TryRouteImport.update({
@@ -82,8 +94,10 @@ export interface FileRoutesByFullPath {
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
   '/mirror': typeof MirrorRoute
+  '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
+  '/story': typeof StoryRoute
   '/try': typeof TryRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
@@ -95,8 +109,10 @@ export interface FileRoutesByTo {
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
   '/mirror': typeof MirrorRoute
+  '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
+  '/story': typeof StoryRoute
   '/try': typeof TryRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
@@ -109,8 +125,10 @@ export interface FileRoutesById {
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
   '/mirror': typeof MirrorRoute
+  '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
+  '/story': typeof StoryRoute
   '/try': typeof TryRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/health': typeof ApiHealthRoute
@@ -124,8 +142,10 @@ export interface FileRouteTypes {
     | '/changelog'
     | '/companies'
     | '/mirror'
+    | '/pricing'
     | '/profile'
     | '/refer'
+    | '/story'
     | '/try'
     | '/api/brain'
     | '/api/health'
@@ -137,8 +157,10 @@ export interface FileRouteTypes {
     | '/changelog'
     | '/companies'
     | '/mirror'
+    | '/pricing'
     | '/profile'
     | '/refer'
+    | '/story'
     | '/try'
     | '/api/brain'
     | '/api/health'
@@ -150,8 +172,10 @@ export interface FileRouteTypes {
     | '/changelog'
     | '/companies'
     | '/mirror'
+    | '/pricing'
     | '/profile'
     | '/refer'
+    | '/story'
     | '/try'
     | '/api/brain'
     | '/api/health'
@@ -164,8 +188,10 @@ export interface RootRouteChildren {
   ChangelogRoute: typeof ChangelogRoute
   CompaniesRoute: typeof CompaniesRoute
   MirrorRoute: typeof MirrorRoute
+  PricingRoute: typeof PricingRoute
   ProfileRoute: typeof ProfileRoute
   ReferRoute: typeof ReferRoute
+  StoryRoute: typeof StoryRoute
   TryRoute: typeof TryRoute
   ApiBrainRoute: typeof ApiBrainRoute
   ApiHealthRoute: typeof ApiHealthRoute
@@ -203,6 +229,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MirrorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile': {
       id: '/profile'
       path: '/profile'
@@ -215,6 +248,13 @@ declare module '@tanstack/react-router' {
       path: '/refer'
       fullPath: '/refer'
       preLoaderRoute: typeof ReferRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/story': {
+      id: '/story'
+      path: '/story'
+      fullPath: '/story'
+      preLoaderRoute: typeof StoryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/try': {
@@ -260,8 +300,10 @@ const rootRouteChildren: RootRouteChildren = {
   ChangelogRoute: ChangelogRoute,
   CompaniesRoute: CompaniesRoute,
   MirrorRoute: MirrorRoute,
+  PricingRoute: PricingRoute,
   ProfileRoute: ProfileRoute,
   ReferRoute: ReferRoute,
+  StoryRoute: StoryRoute,
   TryRoute: TryRoute,
   ApiBrainRoute: ApiBrainRoute,
   ApiHealthRoute: ApiHealthRoute,

@@ -52,6 +52,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.3.1",
+    date: "December 14, 2026",
+    title: "Clearer Vouch",
+    fromFeedback: true,
+    items: [
+      "New Pricing page: free for seekers, $5 Vouch Pro Fit Pack, $49 Founding Partner Pilot.",
+      "New Why Vouch page with problem data and a before-and-after comparison.",
+      "Guided tour on the home page for job seekers, insiders and employers.",
+    ],
+  },
+  {
     version: "v0.3",
     date: "December 15, 2026",
     title: "Both Sides",
@@ -211,4 +222,95 @@ const FREE_EMAIL = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icl
 export function isWorkEmail(email: string): boolean {
   const m = /^[^\s@]+@([^\s@]+\.[^\s@]+)$/.exec(email.trim().toLowerCase());
   return !!m && !FREE_EMAIL.includes(m[1] ?? "");
+}
+
+/* ---------- v0.4 content: pricing, story, walkthrough ---------- */
+
+export type PriceTier = { name: string; price: string; cadence: string; buyer: string; features: string[]; note: string; highlight?: boolean };
+
+export const PRICING: PriceTier[] = [
+  {
+    name: "Free",
+    price: "$0",
+    cadence: "always",
+    buyer: "Job seekers",
+    features: ["Text START — no app, no account", "Basic AI fit check for any job link", "Matching with verified alumni and former colleagues", "Unlimited referral requests"],
+    note: "Seekers never pay for an introduction.",
+  },
+  {
+    name: "Vouch Pro Fit Pack",
+    price: "$5",
+    cadence: "one-time",
+    buyer: "Job seekers who want deeper prep",
+    features: ["Full AI fit report for 5 jobs", "Tailored CV bullet suggestions", "Deeper TIPS before you ask for a referral"],
+    note: "AI coaching only. Buying Pro never changes your matches or whether an insider says YES.",
+  },
+  {
+    name: "Founding Partner Pilot",
+    price: "$49",
+    cadence: "one-time pilot, until Jan 31",
+    buyer: "Startups, recruiters and HR teams",
+    features: ["Your employees join as verified referrers under your company badge", "\"Founding partner\" listing in the companies directory", "Pre-screened candidates your own people vouch for", "Weekly partner report: referrers, requests, YES / FLAG / NO"],
+    note: "Less than one agency fee. This is how Vouch makes money.",
+    highlight: true,
+  },
+];
+
+export const PRICING_FAQ = [
+  { q: "Why are referrals free?", a: "A referral only means something if nobody paid for it. Seekers never pay to be introduced, so every YES is genuine." },
+  { q: "Do insiders get paid?", a: "No. Vouch never pays referrers. Most company rules forbid outside payments for referrals, so we keep insiders clean." },
+  { q: "Who pays, then?", a: "Companies. They get warm, pre-screened candidates for a fraction of a 15–25% agency fee. The $49 pilot is the first step." },
+  { q: "Does Pro help me get referred?", a: "No. Pro is an AI coaching report. Matching and referral decisions are the same for everyone." },
+];
+
+export const STORY_STATS = [
+  { value: "250+", label: "applications for a typical corporate job posting" },
+  { value: "75–80%", label: "of resumes filtered out by applicant tracking systems before a person reads them" },
+  { value: "<2–5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
+  { value: "30–40%", label: "of hires come from referrals, though referrals are only about 7% of applicants" },
+];
+
+export const BEFORE_AFTER = {
+  before: ["Search LinkedIn for anyone at the company", "Send 40 cold messages to strangers", "35 ignored, 5 \"sorry, I don't know you\"", "Apply anyway — resume lost in the ATS", "Ghosted"],
+  after: ["Text Vouch the job link", "AI checks your fit and finds someone from your school or past employer", "They get one short text: YES, FLAG or NO", "Your details stay private until they say YES", "A warm referral through the company's own portal"],
+};
+
+export type WalkthroughTrack = { id: "seeker" | "insider" | "employer"; label: string; steps: { title: string; body: string }[]; cta: { label: string; to: "/try" | "/refer" | "/pricing" } };
+
+export const WALKTHROUGH: WalkthroughTrack[] = [
+  {
+    id: "seeker",
+    label: "I'm looking for a job",
+    steps: [
+      { title: "Text START", body: `Send START to ${SITE.linqNumberDisplay} on iMessage or SMS. No iPhone? Use the browser simulation.` },
+      { title: "Tell us about you", body: "Reply with your name, last school and most recent employer — one text." },
+      { title: "Send a job link", body: "Vouch reads the role, shows your fit, and finds an insider you have something in common with." },
+      { title: "Reply ASK", body: "The insider gets a private request. You hear back by text when they answer." },
+    ],
+    cta: { label: "Try it in your browser", to: "/try" },
+  },
+  {
+    id: "insider",
+    label: "I work at a company",
+    steps: [
+      { title: "Sign up with your work email", body: "We check your company domain so seekers know you're real." },
+      { title: "Get at most 1–2 texts a month", body: "Each one is a short summary of a candidate who shares your school or past employer." },
+      { title: "Reply YES, FLAG or NO", body: "YES shares their CV with you, FLAG passes them to your recruiter, NO politely declines." },
+    ],
+    cta: { label: "Become a referrer", to: "/refer" },
+  },
+  {
+    id: "employer",
+    label: "I'm hiring",
+    steps: [
+      { title: "Join the $49 pilot", body: "Become a founding partner and get a verified company badge." },
+      { title: "Your team vouches", body: "Your employees review candidates they share a background with." },
+      { title: "Get warm candidates", body: "Pre-screened people your own team vouched for, plus a weekly report." },
+    ],
+    cta: { label: "See pricing", to: "/pricing" },
+  },
+];
+
+export function smsPilotHref(): string {
+  return `sms:${SITE.linqNumber}?&body=${encodeURIComponent("PILOT")}`;
 }

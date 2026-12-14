@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 
 const NAV = [
+  { to: "/story", label: "Why Vouch" },
   { to: "/companies", label: "Companies" },
+  { to: "/pricing", label: "Pricing" },
   { to: "/try", label: "Try it" },
   { to: "/mirror", label: "Live mirror" },
   { to: "/refer", label: "Become a referrer" },
