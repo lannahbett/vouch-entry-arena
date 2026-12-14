@@ -56,6 +56,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.4",
+    date: "December 16, 2026 (in progress)",
+    title: "From Feedback",
+    fromFeedback: true,
+    items: [
+      "Vouch will recognise who is texting: job seeker, insider who refers, or company that is hiring.",
+      "One number for every role: text SEEK to look for a job, REFER to help others, HIRE to join the $49 pilot.",
+      "Insiders keep their verified status when they also look for a job themselves.",
+      "The browser simulator now explains the three roles and their commands.",
+    ],
+  },
+  {
     version: "v0.3.2",
     date: "December 15, 2026",
     title: "Natural Texting",

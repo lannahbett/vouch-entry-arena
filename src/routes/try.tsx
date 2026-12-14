@@ -134,6 +134,16 @@ function TryPage() {
             </button>
           ))}
         </div>
+        <div className="mt-8 rounded-2xl border bg-card p-5">
+          <p className="text-xs font-medium uppercase tracking-wide text-accent">Coming in v0.4</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">One number, every role</h2>
+          <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+            <li><strong className="text-foreground">SEEK</strong> — I'm looking for a job</li>
+            <li><strong className="text-foreground">REFER</strong> — I work at a company and want to help</li>
+            <li><strong className="text-foreground">HIRE</strong> — my company is hiring ($49 pilot)</li>
+          </ul>
+          <p className="mt-3 text-xs text-muted-foreground">Switch any time without losing your profile.</p>
+        </div>
         <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
           Start over
         </button>

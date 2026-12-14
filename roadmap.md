@@ -9,4 +9,6 @@
 - [x] v0.3 front-end: insider preview, problem stats, employer model, referrer form checks, company status
 - [ ] v0.3 (needs backend): connect referrer sign-up + companies list to real verified referrers
 - [x] v0.3.1: pricing page, Why Vouch story page, guided tour
+- [x] v0.4 front-end: role hints on /try, draft v0.4 changelog
+- [ ] v0.4 (Kainat): SEEK / REFER / HIRE role routing in texts
 - [ ] v0.4: real seeker profile save + CV upload
