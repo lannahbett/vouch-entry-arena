@@ -248,7 +248,7 @@ export const PRICING: PriceTier[] = [
   {
     name: "Founding Partner Pilot",
     price: "$49",
-    cadence: "one-time pilot, until Jan 31",
+    cadence: "one-time pilot, until Mar 31, 2027",
     buyer: "Startups, recruiters and HR teams",
     features: ["Your employees join as verified referrers under your company badge", "\"Founding partner\" listing in the companies directory", "Pre-screened candidates your own people vouch for", "Weekly partner report: referrers, requests, YES / FLAG / NO"],
     note: "Less than one agency fee. This is how Vouch makes money.",

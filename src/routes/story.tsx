@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { X, Check } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { BEFORE_AFTER, STORY_STATS } from "@/lib/vouch-data";
@@ -59,11 +59,6 @@ function Story() {
         <div>
           <h2 className="font-display text-3xl font-semibold">The network gap</h2>
           <p className="mt-3 text-muted-foreground">First-generation graduates, career changers and people who moved countries often have the skills but not the contacts. Employees, meanwhile, ignore cold messages from strangers. Vouch uses what you already share — a school or a past employer — to turn a stranger into a warm connection.</p>
-        </div>
-        <div>
-          <h2 className="font-display text-3xl font-semibold">How we make money</h2>
-          <p className="mt-3 text-muted-foreground">Seekers never pay and insiders are never paid. Companies pay for candidates their own employees vouch for, starting with a $49 Founding Partner Pilot.</p>
-          <Link to="/pricing" className="mt-4 inline-block font-medium underline underline-offset-4">See pricing →</Link>
         </div>
       </section>
     </div>

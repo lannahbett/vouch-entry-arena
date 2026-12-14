@@ -67,6 +67,9 @@ function Index() {
             <Link to="/try" className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-primary/20 bg-card px-5 py-4 text-base font-semibold text-foreground shadow-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
               Try in your browser <span aria-hidden="true">→</span>
             </Link>
+            <a href="#tour" className="inline-flex items-center px-2 py-4 text-base font-medium underline underline-offset-4 hover:text-primary">
+              New here? Take the guided tour ↓
+            </a>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
             Free, always. Works on iMessage. No iPhone? Try the browser simulation.
@@ -81,7 +84,7 @@ function Index() {
         </PhoneFrame>
       </section>
 
-      <div className="mx-auto max-w-6xl px-5 pb-16"><GuidedWalkthrough /></div>
+      <div id="tour" className="mx-auto max-w-6xl scroll-mt-24 px-5 pb-16"><GuidedWalkthrough /></div>
 
       <section className="mx-auto max-w-6xl px-5 pb-16">
         <h2 className="font-display text-3xl font-semibold md:text-4xl">Why referrals matter</h2>
