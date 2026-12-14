@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { detectReferrerDecisionIntent } from "@/lib/freetext-parser";
 import { parseLinqWebhookPayload, sendLinqReply, verifyLinqWebhookSignature } from "@/lib/linq";
 import { getServerEnv, hasServerEnv } from "@/lib/server-env";
 import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
@@ -104,15 +105,16 @@ export async function handleLinqWebhookPost(
       })
     : Promise.resolve({ sent: false, skippedReason: "No sender handle" });
 
-  // 1. Check if this inbound text is a real verified referrer answering YES / FLAG / NO
+  // 1. Check if this inbound text is a real verified referrer answering YES / FLAG / NO (exact or natural)
+  const referrerDecision = detectReferrerDecisionIntent(parsed.text);
   if (
     parsed.senderHandle &&
-    (upperText === "YES" || upperText === "FLAG" || upperText === "NO") &&
+    referrerDecision &&
     findPendingReferralForReferrerPhone(parsed.senderHandle)
   ) {
     const decisionResult = handleRealReferrerDecision({
       referrerPhone: parsed.senderHandle,
-      decision: upperText,
+      decision: referrerDecision,
       ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}),
     });
 

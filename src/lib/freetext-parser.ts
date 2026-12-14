@@ -1,0 +1,283 @@
+/**
+ * Natural free-text parser and intent classifier for Vouch iMessage & web chat.
+ * Deterministic, fast (<1ms), zero external dependencies, Cloudflare Workers compatible.
+ */
+
+export type PartialProfile = {
+  name?: string;
+  school?: string;
+  employer?: string;
+};
+
+export type SideQuestionKind = "free" | "privacy" | "companies" | "how";
+
+/** Extracts the first http(s) URL anywhere inside a free-text message. */
+export function extractFirstUrl(text: string): string | null {
+  const match = text.match(/https?:\/\/[^\s<>]+/i);
+  if (!match?.[0]) return null;
+  return match[0].replace(/[.,!?;:)\]]+$/, "");
+}
+
+/** True when a user opens with a greeting or asks for a referral without typing exact START. */
+export function isGreetingOrStart(text: string): boolean {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return false;
+  if (
+    /^(start|begin|restart|hi+|hey+|hello+|hola|yo|sup|salam|assalam\w*|good\s+(morning|afternoon|evening))[\s!.,?]*$/i.test(
+      clean,
+    )
+  ) {
+    return true;
+  }
+  if (/\b(need|want|looking\s+for|help\s+me\s+get)\b.*\breferral\b/i.test(clean)) {
+    return true;
+  }
+  if (/^(hi|hey|hello)\b/i.test(clean) && clean.length <= 60) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Detects conversational side questions that should be answered WITHOUT losing the user's current stage.
+ */
+export function detectSideQuestion(text: string): SideQuestionKind | null {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return null;
+
+  // Pricing / free check (note: suspicious payment offers like "can I pay a fee for a referral" are handled earlier by REPORT check)
+  if (
+    /\b(is\s+(this|it|vouch)\s+free|do\s+i\s+(have\s+to\s+)?pay|how\s+much\s+does\s+(this|it|vouch)\s+cost|any\s+cost|does\s+it\s+cost|pricing|cost\s+anything)\b/i.test(
+      clean,
+    )
+  ) {
+    return "free";
+  }
+
+  // Privacy check
+  if (
+    /\b(is\s+my\s+(cv|resume|info|data|number|name)\s+(private|safe|hidden)|will\s+they\s+see\s+my\s+(name|cv|resume|number|contact)|privacy|anonymous)\b/i.test(
+      clean,
+    )
+  ) {
+    return "privacy";
+  }
+
+  // Connector companies list
+  if (
+    /\b(which\s+companies|what\s+companies|list\s+of\s+companies|connector\s+companies|where\s+do\s+you\s+have\s+(referrers|connectors|insiders)|who\s+can\s+refer)\b/i.test(
+      clean,
+    )
+  ) {
+    return "companies";
+  }
+
+  // General help / how it works
+  if (/^(help|\?|how\s+does\s+(this|it|vouch)\s+work\??|what\s+do\s+i\s+do\??)$/i.test(clean)) {
+    return "how";
+  }
+
+  return null;
+}
+
+/** Detects natural seeker replies for ASK or TIPS while in awaiting_ask. */
+export function detectSeekerActionIntent(text: string): "ASK" | "TIPS" | null {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return null;
+
+  // TIPS intent
+  if (
+    /^(tips?|advice|feedback)[\s!.,?]*$/i.test(clean) ||
+    /\b(how\s+(do|can)\s+i\s+improve|improve\s+my\s+(fit|cv|resume|chances)|cv\s+tips?|resume\s+tips?|fit\s+report|what\s+should\s+i\s+(fix|improve)|show\s+tips?)\b/i.test(
+      clean,
+    )
+  ) {
+    return "TIPS";
+  }
+
+  // ASK intent
+  if (
+    /^(ask|yes|yep|yeah|yup|sure|ok|okay|go\s+ahead|please\s+do|do\s+it|send\s+it|sounds\s+good|let'?s\s+do\s+it|yes\s+please)[\s!.,]*$/i.test(
+      clean,
+    ) ||
+    /\b(go\s+ahead|send\s+(the\s+)?(request|referral)|request\s+(a\s+)?referral|ask\s+(them|for\s+a\s+referral)|please\s+(ask|send|refer)|refer\s+me)\b/i.test(
+      clean,
+    )
+  ) {
+    return "ASK";
+  }
+
+  return null;
+}
+
+/** Detects natural referrer replies for YES / FLAG / NO. */
+export function detectReferrerDecisionIntent(text: string): "YES" | "FLAG" | "NO" | null {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return null;
+
+  if (
+    /^flag[\s!.,]*$/i.test(clean) ||
+    /\b(flag|pass\s+(to|it\s+to)\s+(my\s+)?recruiter|forward\s+to\s+(my\s+)?recruiter|send\s+to\s+(my\s+)?recruiter)\b/i.test(
+      clean,
+    )
+  ) {
+    return "FLAG";
+  }
+
+  if (
+    /^(yes|yep|yeah|yup|sure|happy\s+to\s+refer|i\s+can\s+refer|i'?ll\s+refer(\s+them)?|count\s+me\s+in|yes\s+please)[\s!.,]*$/i.test(
+      clean,
+    ) ||
+    /\b(happy\s+to\s+refer|i\s+can\s+refer|i'?ll\s+refer|agree\s+to\s+refer)\b/i.test(clean)
+  ) {
+    return "YES";
+  }
+
+  if (
+    /^(no|nope|decline|pass|not\s+now|not\s+right\s+now|can'?t\s+help|sorry\s+can'?t)[\s!.,]*$/i.test(
+      clean,
+    ) ||
+    /\b(can'?t\s+refer|cannot\s+refer|can'?t\s+help|decline\s+this)\b/i.test(clean)
+  ) {
+    return "NO";
+  }
+
+  return null;
+}
+
+function cleanFieldValue(raw: string): string {
+  return raw
+    .replace(
+      /^(my\s+name\s+is|i'?m|i\s+am|name\s*:|school\s*:|university\s*:|employer\s*:|company\s*:)\s*/i,
+      "",
+    )
+    .replace(/[.!?]+$/, "")
+    .trim();
+}
+
+function isStudentOrNoneEmployer(text: string): boolean {
+  return /^(student|recent\s+grad(uate)?|fresh\s+grad(uate)?|none|n\/a|unemployed|no\s+employer|still\s+studying)$/i.test(
+    text.trim(),
+  );
+}
+
+/**
+ * Extracts name, school, and most recent employer from:
+ * - Comma-separated: "Sara, LUMS, Careem"
+ * - Labelled: "Name: Sara | School: LUMS | Employer: Careem"
+ * - Natural sentences: "Hi I'm Ali, I studied at LUMS and currently work at Careem"
+ * - Multi-message incremental replies: "Ali" -> "LUMS" -> "Careem" (or "student")
+ */
+export function extractOnboardingFields(
+  text: string,
+  existing: PartialProfile = {},
+): PartialProfile {
+  const result: PartialProfile = { ...existing };
+  const trimmed = text.trim();
+  if (!trimmed || extractFirstUrl(trimmed)) return result;
+
+  // 1. Classic 3-part comma or pipe format ("Sara, LUMS, Careem" or "Name: Sara | School: LUMS | Employer: Careem")
+  const delimited = trimmed
+    .split(/[,|;\n]+/)
+    .map((p) => cleanFieldValue(p))
+    .filter(Boolean);
+
+  if (
+    delimited.length >= 3 &&
+    !/\b(studied|graduated|worked|working|work\s+at|from|went\s+to)\b/i.test(trimmed)
+  ) {
+    if (delimited[0]) result.name = delimited[0];
+    if (delimited[1]) result.school = delimited[1];
+    if (delimited[2]) result.employer = delimited[2];
+    return result;
+  }
+
+  // 2. Explicit natural sentence patterns
+  const nameMatch = trimmed.match(
+    /(?:my\s+name\s+is|i'?m|i\s+am|name\s*:)\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?)/i,
+  );
+  if (nameMatch?.[1]) {
+    const candidate = nameMatch[1]
+      .replace(/\s+(from|at|studied|graduated|working|worked|currently|and)$/i, "")
+      .trim();
+    if (candidate.length >= 2 && !/^(a|an|the|looking|here|interested|student)$/i.test(candidate)) {
+      result.name = candidate;
+    }
+  }
+
+  const schoolMatch = trimmed.match(
+    /(?:studied\s+at|graduated\s+from|went\s+to|alumni\s+of|school\s*:|university\s*:|degree\s+from|from)\s+([A-Za-z0-9][A-Za-z0-9 &.'-]{1,45}?)(?=\s*(?:,|and\b|currently\b|working\b|worked\b|work\s+at\b|ex-|at\b|\.|$))/i,
+  );
+  if (schoolMatch?.[1]) {
+    const schoolVal = cleanFieldValue(schoolMatch[1]);
+    if (schoolVal.length >= 2) {
+      result.school = schoolVal;
+    }
+  }
+
+  const employerMatch = trimmed.match(
+    /(?:worked\s+at|working\s+at|currently\s+at|work\s+at|employer\s*:|company\s*:|ex-)\s*([A-Za-z0-9][A-Za-z0-9 &.'-]{1,45}?)(?=\s*(?:,|and\b|\.|$))/i,
+  );
+  if (employerMatch?.[1]) {
+    const empVal = cleanFieldValue(employerMatch[1]);
+    if (empVal.length >= 2) {
+      result.employer = empVal;
+    }
+  }
+
+  // Handle "student" / "fresh grad" mentioned in a sentence when employer is still missing
+  if (
+    !result.employer &&
+    /\b(student|fresh\s+grad|recent\s+grad|no\s+prior\s+employer)\b/i.test(trimmed)
+  ) {
+    result.employer = "Recent graduate";
+  }
+
+  // If sentence patterns already found at least one new field, check if 2 comma parts filled school+employer
+  const foundSomething =
+    result.name !== existing.name ||
+    result.school !== existing.school ||
+    result.employer !== existing.employer;
+
+  if (foundSomething) {
+    return result;
+  }
+
+  // 3. Multi-message incremental slot filling (when user sends 1 or 2 short fields at a time)
+  if (delimited.length === 2) {
+    if (!result.name && !result.school) {
+      result.name = delimited[0]!;
+      result.school = delimited[1]!;
+      return result;
+    }
+    if (result.name && !result.school && !result.employer) {
+      result.school = delimited[0]!;
+      result.employer = isStudentOrNoneEmployer(delimited[1]!) ? "Recent graduate" : delimited[1]!;
+      return result;
+    }
+  }
+
+  if (delimited.length === 1 && trimmed.length <= 60) {
+    const val = delimited[0]!;
+    if (!result.name) {
+      // Avoid treating a random sentence or question as a name
+      const wordCount = val.split(/\s+/).length;
+      if (wordCount <= 3 && !val.includes("?")) {
+        result.name = val;
+      }
+      return result;
+    }
+    if (!result.school) {
+      if (!val.includes("?")) {
+        result.school = val;
+      }
+      return result;
+    }
+    if (!result.employer) {
+      result.employer = isStudentOrNoneEmployer(val) ? "Recent graduate" : val;
+      return result;
+    }
+  }
+
+  return result;
+}

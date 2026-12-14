@@ -176,9 +176,10 @@ describe("Vouch v0.1 API and conversation engine", () => {
     processBrainMessage({ sessionId: "user-a", message: "START" });
     processBrainMessage({ sessionId: "user-a", message: "Sara, LUMS, Careem" });
 
-    // User B is independent and still at idle
-    const bIdle = processBrainMessage({ sessionId: "user-b", message: "hello" });
-    expect(bIdle.stage).toBe("idle");
+    // User B is independent (does not inherit User A's awaiting_job stage or Sara profile)
+    const bStart = processBrainMessage({ sessionId: "user-b", message: "hello" });
+    expect(bStart.stage).toBe("onboarding");
+    expect(bStart.replies.join(" ")).not.toContain("Sara");
 
     // Duplicate messageId is ignored
     const first = processBrainMessage({

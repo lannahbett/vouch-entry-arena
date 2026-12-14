@@ -6,6 +6,16 @@
  * Cloudflare Workers (Nitro), Vite dev, and Vitest.
  */
 
+import {
+  detectReferrerDecisionIntent,
+  detectSeekerActionIntent,
+  detectSideQuestion,
+  extractFirstUrl,
+  extractOnboardingFields,
+  isGreetingOrStart,
+  type PartialProfile,
+  type SideQuestionKind,
+} from "./freetext-parser";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
 import {
   createReferralRequest,
@@ -60,6 +70,8 @@ export type BrainSession = {
   sessionId: string;
   stage: BrainStage;
   profile?: SeekerProfile;
+  partialProfile?: PartialProfile;
+  pendingJobText?: string;
   job?: JobEvaluation;
   referralStatus?: "pending" | "approved" | "flagged" | "declined";
   reported?: boolean;
@@ -646,6 +658,145 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     return finish(["Please send a message or text START to begin."]);
   }
 
+  function buildSideQuestionAnswer(kind: SideQuestionKind, stage: BrainStage): string {
+    const stageHint =
+      stage === "onboarding"
+        ? "Whenever you're ready, share your name, last school, and most recent employer."
+        : stage === "awaiting_job" || stage === "awaiting_paste"
+          ? "Send a job link (or paste the role and company) whenever you're ready."
+          : stage === "awaiting_ask"
+            ? "Reply ASK (or 'go ahead') to send the referral request, or TIPS for fit advice."
+            : stage === "sent"
+              ? "Your referral request is still active — I'll text you as soon as your connection replies."
+              : "Send Hi or START (or paste a job link) whenever you'd like to begin.";
+
+    if (kind === "free") {
+      return `Yes — referrals on Vouch are always 100% free for job seekers, and we never pay referrers. Companies pay for the platform.\n\n${stageHint}`;
+    }
+    if (kind === "privacy") {
+      return `Your name, phone number, and CV stay completely private until a verified employee replies YES.\n\n${stageHint}`;
+    }
+    if (kind === "companies") {
+      const liveNames = getVerifiedConnectorCompanies().map((c) => c.name);
+      const names = liveNames.length > 0 ? liveNames : SAMPLE_COMPANIES.map((c) => c.name);
+      return `Current connector companies: ${names.join(", ")}. See the full list at ${PUBLIC_ORIGIN}/companies.\n\n${stageHint}`;
+    }
+    return `Text me your name, last school, and most recent employer, then send a job link. I check your fit and match you with a verified employee who shares your background.\n\n${stageHint}`;
+  }
+
+  function buildMissingOnboardingPrompt(partial: PartialProfile): string {
+    if (partial.name && partial.school && !partial.employer) {
+      return `Got it — ${partial.name} from ${partial.school}. What's your most recent employer? (Reply "student" if you're a recent grad.)`;
+    }
+    if (partial.name && !partial.school && partial.employer) {
+      return `Thanks, ${partial.name} (${partial.employer}). Where did you last study?`;
+    }
+    if (!partial.name && partial.school && partial.employer) {
+      return `Got ${partial.school} and ${partial.employer}! What's your name?`;
+    }
+    if (partial.name && !partial.school && !partial.employer) {
+      return `Nice to meet you, ${partial.name}! Where did you last study, and what's your most recent employer?`;
+    }
+    if (!partial.name && partial.school && !partial.employer) {
+      return `Got ${partial.school}! What's your name and most recent employer?`;
+    }
+    if (!partial.name && !partial.school && partial.employer) {
+      return `Got ${partial.employer}! What's your name and where did you last study?`;
+    }
+    return "Tell me your name, the last place you studied, and your most recent employer — in one line or separate texts (for example: Sara, LUMS, Careem).";
+  }
+
+  function evaluateJobInput(
+    session: BrainSession,
+    profile: SeekerProfile,
+    inputText: string,
+    req: BrainRequest,
+  ): string[] {
+    const inlineUrl = extractFirstUrl(inputText);
+
+    if (inlineUrl) {
+      const urlCheck = isSupportedJobUrl(inlineUrl);
+      if (!urlCheck.validUrl) {
+        return [
+          "That doesn't look like a valid job link. Please send an https:// link from a company career page or approved job board.",
+        ];
+      }
+      if (
+        urlCheck.blocked ||
+        req.resolvedJobBlocked ||
+        !urlCheck.companyName ||
+        urlCheck.companyName === "this company"
+      ) {
+        session.stage = "awaiting_paste";
+        return [
+          "I couldn't open or read the company from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
+        ];
+      }
+      if (!urlCheck.supported) {
+        session.stage = "awaiting_paste";
+        return [
+          "Vouch currently accepts job links from verified company career pages and approved job boards (like Greenhouse, Lever, Ashby, or LinkedIn). You can also paste the job title, company, and description here.",
+        ];
+      }
+
+      const evaluation = evaluateJobAndMatch(
+        profile,
+        urlCheck.companyName,
+        req.resolvedJobTitle ?? urlCheck.titleGuess ?? "Product Role",
+        inlineUrl,
+        urlCheck.host,
+      );
+      session.job = evaluation;
+
+      if (!evaluation.matchedBy) {
+        session.stage = "awaiting_job";
+        return [
+          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
+        ];
+      }
+
+      session.stage = "awaiting_ask";
+      const matchReason =
+        evaluation.matchedBy === "school"
+          ? `also studied at ${evaluation.matchedValue}`
+          : `also worked at ${evaluation.matchedValue}`;
+
+      return [
+        `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
+        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS to improve your fit first.`,
+      ];
+    }
+
+    // Paste-the-description fallback
+    const pasted = extractFromPastedDescription(inputText);
+    if (pasted) {
+      const evaluation = evaluateJobAndMatch(profile, pasted.company, pasted.title);
+      session.job = evaluation;
+
+      if (!evaluation.matchedBy) {
+        session.stage = "awaiting_job";
+        return [
+          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies.`,
+        ];
+      }
+
+      session.stage = "awaiting_ask";
+      const matchReason =
+        evaluation.matchedBy === "school"
+          ? `also studied at ${evaluation.matchedValue}`
+          : `also worked at ${evaluation.matchedValue}`;
+
+      return [
+        `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
+        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS to improve your fit first.`,
+      ];
+    }
+
+    return [
+      "That doesn't look like a job link. Send a link starting with https://, or paste the role and company (for example: Product Designer at Acme — Figma, UX research).",
+    ];
+  }
+
   // Global trust & safety commands
   if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
     session.optedOut = true;
@@ -663,6 +814,8 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
   if (cmd === "DELETE") {
     delete session.profile;
+    delete session.partialProfile;
+    delete session.pendingJobText;
     delete session.job;
     delete session.referralStatus;
     delete session.optedOut;
@@ -672,11 +825,15 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     ]);
   }
 
-  // Referrer commands (YES / FLAG / NO) when a referral request is pending
-  if (
-    (role === "referrer" || session.stage === "sent") &&
-    (cmd === "YES" || cmd === "FLAG" || cmd === "NO")
-  ) {
+  // Side questions ("is this free?", "is my CV private?", "which companies?") keep current stage intact
+  const sideQuestion = detectSideQuestion(text);
+  if (sideQuestion) {
+    return finish([buildSideQuestionAnswer(sideQuestion, session.stage)]);
+  }
+
+  // Referrer commands (YES / FLAG / NO — exact or natural phrasing) when a referral request is pending
+  const referrerIntent = detectReferrerDecisionIntent(text);
+  if ((role === "referrer" || session.stage === "sent") && referrerIntent) {
     if (session.stage !== "sent" || !session.job || !session.profile) {
       return finish([
         "There is no pending referral request right now. Complete a seeker request with ASK first.",
@@ -684,7 +841,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     }
 
     const company = session.job.company;
-    if (cmd === "YES") {
+    if (referrerIntent === "YES") {
       session.stage = "referred";
       session.referralStatus = "approved";
       const referrerReply = [
@@ -699,7 +856,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       return finish([referrerReply, seekerNotification], { seekerNotification });
     }
 
-    if (cmd === "FLAG") {
+    if (referrerIntent === "FLAG") {
       session.stage = "flagged";
       session.referralStatus = "flagged";
       const referrerReply = [
@@ -710,7 +867,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       return finish([referrerReply, seekerNotification], { seekerNotification });
     }
 
-    // cmd === "NO"
+    // referrerIntent === "NO"
     session.stage = "declined";
     session.referralStatus = "declined";
     const referrerReply =
@@ -728,10 +885,12 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     ]);
   }
 
-  // Start / restart seeker conversation
+  // Explicit START resets seeker conversation cleanly
   if (cmd === "START") {
     session.stage = "onboarding";
     delete session.job;
+    delete session.partialProfile;
+    delete session.pendingJobText;
     delete session.referralStatus;
     delete session.optedOut;
     return finish([
@@ -740,8 +899,45 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   }
 
   switch (session.stage) {
-    case "idle":
-      return finish(["Text START to begin. 🙂"]);
+    case "idle": {
+      // Auto-start if user pastes a job link right away — save it so we evaluate it right after onboarding
+      const firstUrl = extractFirstUrl(text);
+      if (firstUrl) {
+        session.stage = "onboarding";
+        session.pendingJobText = text;
+        delete session.partialProfile;
+        return finish([
+          "Got your job link! 👋 Before I check your fit and connections, what's your name, the last place you studied, and your most recent employer?",
+        ]);
+      }
+
+      // Auto-start if user opens with a full or partial intro ("Hi I'm Ali from LUMS, worked at Careem")
+      const introFields = extractOnboardingFields(text);
+      if (introFields.name && introFields.school && introFields.employer) {
+        session.profile = {
+          name: introFields.name,
+          school: introFields.school,
+          employer: introFields.employer,
+        };
+        delete session.partialProfile;
+        session.stage = "awaiting_job";
+        recordSeekerOnboarded(sessionId);
+        return finish([
+          `Thanks, ${introFields.name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
+        ]);
+      }
+
+      // Auto-start on natural greetings ("hi", "hey", "hello", "can you help me get referred?")
+      if (isGreetingOrStart(text)) {
+        session.stage = "onboarding";
+        delete session.partialProfile;
+        return finish([
+          "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
+        ]);
+      }
+
+      return finish(["Hi! Text START (or just send a job link) to begin. 🙂"]);
+    }
 
     case "pilot_intake": {
       recordPilotLead(sessionId, text);
@@ -752,23 +948,40 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     }
 
     case "onboarding": {
-      const parts = text
-        .split(",")
-        .map((p) => p.trim())
-        .filter(Boolean);
-      const name = parts[0];
-      const school = parts[1];
-      const employer = parts[2];
-      if (!name || !school || !employer) {
+      // If they send a job link during onboarding, save it and finish collecting missing details
+      if (extractFirstUrl(text)) {
+        session.pendingJobText = text;
         return finish([
-          "Please send all three, separated by commas — for example: Sara, LUMS, Careem",
+          `Saved that job link! ${buildMissingOnboardingPrompt(session.partialProfile ?? {})}`,
         ]);
       }
-      session.profile = { name, school, employer };
+
+      const merged = extractOnboardingFields(text, session.partialProfile ?? {});
+      session.partialProfile = merged;
+
+      if (!merged.name || !merged.school || !merged.employer) {
+        return finish([buildMissingOnboardingPrompt(merged)]);
+      }
+
+      session.profile = {
+        name: merged.name,
+        school: merged.school,
+        employer: merged.employer,
+      };
+      delete session.partialProfile;
       session.stage = "awaiting_job";
       recordSeekerOnboarded(sessionId);
+
+      // If they sent a job link earlier, evaluate it right away without making them paste it twice
+      if (session.pendingJobText) {
+        const queuedJob = session.pendingJobText;
+        delete session.pendingJobText;
+        const jobReplies = evaluateJobInput(session, session.profile, queuedJob, req);
+        return finish([`Thanks, ${merged.name}! Checking the job link you sent…`, ...jobReplies]);
+      }
+
       return finish([
-        `Thanks, ${name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
+        `Thanks, ${merged.name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
       ]);
     }
 
@@ -780,96 +993,14 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         employer: "Careem",
       };
 
-      // Allow TIPS if a previous job was already evaluated (e.g. no-connection flow)
-      if (cmd === "TIPS" && session.job) {
+      // Allow TIPS (exact or natural) if a previous job was already evaluated (e.g. no-connection flow)
+      if (detectSeekerActionIntent(text) === "TIPS" && session.job) {
         return finish([
           `Fit tips for ${session.job.title} at ${session.job.company}:\n• Strengths: ${session.job.strengths.join(", ")}\n• Improve: ${session.job.gaps.join(", ")}\n• CV tip: ${session.job.cvTip}`,
         ]);
       }
 
-      const looksLikeUrl = /^https?:\/\/\S+$/i.test(text);
-
-      if (looksLikeUrl) {
-        const urlCheck = isSupportedJobUrl(text);
-        if (!urlCheck.validUrl) {
-          return finish([
-            "That doesn't look like a valid job link. Please send an https:// link from a company career page or approved job board.",
-          ]);
-        }
-        if (
-          urlCheck.blocked ||
-          req.resolvedJobBlocked ||
-          !urlCheck.companyName ||
-          urlCheck.companyName === "this company"
-        ) {
-          session.stage = "awaiting_paste";
-          return finish([
-            "I couldn't open or read the company from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
-          ]);
-        }
-        if (!urlCheck.supported) {
-          session.stage = "awaiting_paste";
-          return finish([
-            "Vouch currently accepts job links from verified company career pages and approved job boards (like Greenhouse, Lever, Ashby, or LinkedIn). You can also paste the job title, company, and description here.",
-          ]);
-        }
-
-        const evaluation = evaluateJobAndMatch(
-          profile,
-          urlCheck.companyName ?? "this company",
-          req.resolvedJobTitle ?? urlCheck.titleGuess ?? "Product Role",
-          text,
-          urlCheck.host,
-        );
-        session.job = evaluation;
-
-        if (!evaluation.matchedBy) {
-          session.stage = "awaiting_job";
-          return finish([
-            `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
-          ]);
-        }
-
-        session.stage = "awaiting_ask";
-        const matchReason =
-          evaluation.matchedBy === "school"
-            ? `also studied at ${evaluation.matchedValue}`
-            : `also worked at ${evaluation.matchedValue}`;
-
-        return finish([
-          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-          `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK to request a referral or TIPS to improve your fit first.`,
-        ]);
-      }
-
-      // Paste-the-description fallback
-      const pasted = extractFromPastedDescription(text);
-      if (pasted) {
-        const evaluation = evaluateJobAndMatch(profile, pasted.company, pasted.title);
-        session.job = evaluation;
-
-        if (!evaluation.matchedBy) {
-          session.stage = "awaiting_job";
-          return finish([
-            `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies.`,
-          ]);
-        }
-
-        session.stage = "awaiting_ask";
-        const matchReason =
-          evaluation.matchedBy === "school"
-            ? `also studied at ${evaluation.matchedValue}`
-            : `also worked at ${evaluation.matchedValue}`;
-
-        return finish([
-          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-          `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK to request a referral or TIPS to improve your fit first.`,
-        ]);
-      }
-
-      return finish([
-        "That doesn't look like a job link. Send a link starting with https://, or paste the role and company (for example: Product Designer at Acme — Figma, UX research).",
-      ]);
+      return finish(evaluateJobInput(session, profile, text, req));
     }
 
     case "awaiting_ask": {
@@ -877,12 +1008,19 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         session.stage = "awaiting_job";
         return finish(["Please send a job link so I can check your fit and connections."]);
       }
-      if (cmd === "TIPS") {
+
+      // If they paste a different job link right here, evaluate the new job seamlessly
+      if (extractFirstUrl(text)) {
+        return finish(evaluateJobInput(session, session.profile, text, req));
+      }
+
+      const seekerIntent = detectSeekerActionIntent(text);
+      if (seekerIntent === "TIPS") {
         return finish([
-          `Tip for ${session.job.title} at ${session.job.company}: ${session.job.cvTip}\n\nReply ASK when you're ready to request the referral.`,
+          `Tip for ${session.job.title} at ${session.job.company}: ${session.job.cvTip}\n\nReply ASK (or "go ahead") when you're ready to request the referral.`,
         ]);
       }
-      if (cmd === "ASK") {
+      if (seekerIntent === "ASK") {
         session.stage = "sent";
         session.referralStatus = "pending";
         const referrerPreview = buildReferrerPreview(session.profile, session.job);
@@ -927,7 +1065,9 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           },
         );
       }
-      return finish(["Reply ASK to request a referral or TIPS to improve your fit first."]);
+      return finish([
+        'Reply ASK (or "go ahead") to request the referral, or TIPS to improve your fit first.',
+      ]);
     }
 
     case "sent":
@@ -938,8 +1078,11 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     case "referred":
     case "flagged":
     case "declined":
+      if (extractFirstUrl(text) && session.profile) {
+        return finish(evaluateJobInput(session, session.profile, text, req));
+      }
       return finish([
-        "This referral flow is complete. Send START to try another role, or check /companies for more connector companies.",
+        "This referral flow is complete. Send another job link or START to try a new role, or check /companies for more connector companies.",
       ]);
   }
 }
