@@ -30,15 +30,16 @@ export type ConnectorCompany = {
   city: string;
   verifiedReferrers: number;
   sharedSchools: string[];
+  status: "active" | "recruiting";
 };
 
 export const SAMPLE_COMPANIES: ConnectorCompany[] = [
-  { name: "Acme", industry: "Product & design", city: "Remote · EU", verifiedReferrers: 3, sharedSchools: ["LUMS", "IBA Karachi"] },
-  { name: "Northwind Labs", industry: "Software", city: "Budapest", verifiedReferrers: 2, sharedSchools: ["BME", "ELTE"] },
-  { name: "Bluepeak Health", industry: "Healthtech", city: "Berlin", verifiedReferrers: 1, sharedSchools: ["TU Berlin"] },
-  { name: "Harbor Finance", industry: "Fintech", city: "London", verifiedReferrers: 2, sharedSchools: ["LSE", "LUMS"] },
-  { name: "Lumen Retail", industry: "E-commerce", city: "Amsterdam", verifiedReferrers: 1, sharedSchools: ["UvA"] },
-  { name: "Orbit Mobility", industry: "Mobility", city: "Dubai", verifiedReferrers: 2, sharedSchools: ["NUST", "LUMS"] },
+  { name: "Acme", industry: "Product & design", city: "Remote · EU", verifiedReferrers: 3, sharedSchools: ["LUMS", "IBA Karachi"], status: "active" },
+  { name: "Northwind Labs", industry: "Software", city: "Budapest", verifiedReferrers: 2, sharedSchools: ["BME", "ELTE"], status: "active" },
+  { name: "Bluepeak Health", industry: "Healthtech", city: "Berlin", verifiedReferrers: 1, sharedSchools: ["TU Berlin"], status: "recruiting" },
+  { name: "Harbor Finance", industry: "Fintech", city: "London", verifiedReferrers: 2, sharedSchools: ["LSE", "LUMS"], status: "active" },
+  { name: "Lumen Retail", industry: "E-commerce", city: "Amsterdam", verifiedReferrers: 1, sharedSchools: ["UvA"], status: "recruiting" },
+  { name: "Orbit Mobility", industry: "Mobility", city: "Dubai", verifiedReferrers: 2, sharedSchools: ["NUST", "LUMS"], status: "active" },
 ];
 
 export type ChangelogEntry = {
@@ -50,6 +51,18 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "v0.3",
+    date: "December 15, 2026",
+    title: "Both Sides",
+    items: [
+      "Insider preview: see the exact text a referrer receives and try YES, FLAG or NO.",
+      "Why referrals matter: problem stats and the free referral policy on the home page.",
+      "How Vouch makes money: employer section on the connector companies page.",
+      "Referrer sign-up checks for a company email and lets you pick 1 or 2 requests a month.",
+      "Connector companies show whether an alumni connector is active or still being recruited.",
+    ],
+  },
   {
     version: "v0.2.1",
     date: "December 14, 2026",
@@ -157,4 +170,45 @@ export function simulateReply(state: SimState, input: string): { state: SimState
     case "sent":
       return { state, replies: ["Your request is with your Acme connection. I'll text you as soon as they reply."] };
   }
+}
+
+/* ---------- v0.3 content ---------- */
+
+export const PROBLEM_STATS = [
+  { value: "75–80%", label: "of resumes are filtered out by applicant tracking systems before a person reads them" },
+  { value: "4–9×", label: "more likely to be hired when an employee refers you" },
+  { value: "<5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
+];
+
+export const EMPLOYER_MODEL = [
+  { title: "Qualified pipeline fee", body: "Employers pay a flat fee when a Vouch-referred candidate is hired — far below 15–25% agency rates." },
+  { title: "Recruiter talent pool", body: "Recruiters subscribe to pre-vetted candidates that insiders FLAG for other open roles." },
+  { title: "Internal referral concierge", body: "Companies license Vouch to make their own employee referral programme effortless." },
+];
+
+/** Sample of the text an insider receives (simulation, no real person). */
+export const SAMPLE_REFERRER_TEXT =
+  "Vouch match 🤝\nA candidate who also studied at LUMS (ex-Careem) wants a referral for Product Designer at Acme.\n\nFit: 82% — Figma, UX research\nGap: B2B product experience\n\nTheir name, contact and CV stay private until you reply YES.\n\nReply YES to refer, FLAG to pass to your recruiter, NO to decline.";
+
+export const REFERRER_REPLIES: Record<"YES" | "FLAG" | "NO", { referrer: string; seeker: string }> = {
+  YES: {
+    referrer: "Thank you! Here are Sara's details and CV. Please submit through your company's official referral portal.",
+    seeker: "Great news! 🎉 Your Acme connection agreed to refer you. They'll submit you through Acme's referral portal.",
+  },
+  FLAG: {
+    referrer: "Got it. A private summary goes to your recruiter. You won't be asked again about this candidate.",
+    seeker: "Your Acme connection passed your profile to their recruiting team. We'll text you if they reach out.",
+  },
+  NO: {
+    referrer: "No problem — thanks for replying. We won't share anything about you.",
+    seeker: "This connection can't refer you right now. We'll keep looking for another match. 💪",
+  },
+};
+
+const FREE_EMAIL = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "proton.me", "protonmail.com", "aol.com", "live.com"];
+
+/** True when the email looks like a company address, not a personal one. */
+export function isWorkEmail(email: string): boolean {
+  const m = /^[^\s@]+@([^\s@]+\.[^\s@]+)$/.exec(email.trim().toLowerCase());
+  return !!m && !FREE_EMAIL.includes(m[1] ?? "");
 }

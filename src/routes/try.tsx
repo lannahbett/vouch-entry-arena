@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
+import { InsiderPreview } from "@/components/insider-preview";
 import { ScanToText } from "@/components/scan-to-text";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import { API, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
@@ -111,6 +112,7 @@ function TryPage() {
   const quickButtons = brainStage === "sent" ? [...QUICK, ...REFERRER_QUICK] : QUICK;
 
   return (
+    <>
     <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
       <div>
         <PageIntro eyebrow="Simulator" title="Try the conversation">
@@ -172,5 +174,7 @@ function TryPage() {
         </form>
       </PhoneFrame>
     </div>
+    <section className="mx-auto max-w-6xl px-5 pb-20"><InsiderPreview /></section>
+    </>
   );
 }

@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { BadgeCheck } from "lucide-react";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
-import { SAMPLE_COMPANIES } from "@/lib/vouch-data";
+import { EMPLOYER_MODEL, SAMPLE_COMPANIES } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/companies")({
   head: () => ({
@@ -34,10 +34,26 @@ function Companies() {
               </span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">{c.industry} · {c.city}</p>
-            <p className="mt-4 text-sm">Referrers studied at <span className="font-medium">{c.sharedSchools.join(", ")}</span></p>
+            <p className={`mt-3 inline-block rounded-full px-2.5 py-1 text-xs font-medium ${c.status === "active" ? "bg-accent/10 text-accent" : "bg-muted text-muted-foreground"}`}>
+              {c.status === "active" ? "Alumni connector active" : "Accepting new referrers"}
+            </p>
+            <p className="mt-3 text-sm">Referrers studied at <span className="font-medium">{c.sharedSchools.join(", ")}</span></p>
           </article>
         ))}
       </div>
+      <section id="employers" className="mt-16 scroll-mt-24 rounded-3xl bg-primary p-8 text-primary-foreground md:p-10">
+        <h2 className="font-display text-3xl font-semibold md:text-4xl">For employers: how Vouch makes money</h2>
+        <p className="mt-3 max-w-2xl opacity-80">Referrals stay free for job seekers and insiders are never paid bounties, so it fits every company's HR rules. Employers pay for the warm, pre-screened pipeline.</p>
+        <div className="mt-8 grid gap-6 md:grid-cols-3">
+          {EMPLOYER_MODEL.map((m) => (
+            <div key={m.title}>
+              <h3 className="text-lg font-semibold">{m.title}</h3>
+              <p className="mt-1 text-sm opacity-80">{m.body}</p>
+            </div>
+          ))}
+        </div>
+        <Link to="/refer" className="mt-8 inline-block rounded-full bg-accent px-6 py-3 font-semibold text-accent-foreground">Bring your team to Vouch</Link>
+      </section>
       <p className="mt-10 text-muted-foreground">Don't see your company? Text us the job anyway — we'll let you know if someone from there joins.</p>
     </div>
   );

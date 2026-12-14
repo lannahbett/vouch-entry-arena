@@ -15,3 +15,12 @@ describe("simulator", () => {
     expect(r.state.stage).toBe("sent");
   });
 });
+
+import { isWorkEmail } from "@/lib/vouch-data";
+describe("isWorkEmail", () => {
+  it("accepts company emails and rejects personal ones", () => {
+    expect(isWorkEmail("ana@acme.com")).toBe(true);
+    expect(isWorkEmail("ana@gmail.com")).toBe(false);
+    expect(isWorkEmail("not-an-email")).toBe(false);
+  });
+});

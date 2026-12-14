@@ -3,7 +3,7 @@ import { MessageCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { PhoneFrame, Bubble } from "@/components/phone-chat";
 import { ScanToText } from "@/components/scan-to-text";
 import { TrustPromises } from "@/components/trust-promises";
-import { SITE, smsStartHref, SAMPLE_COMPANIES, type Turn } from "@/lib/vouch-data";
+import { SITE, smsStartHref, SAMPLE_COMPANIES, PROBLEM_STATS, type Turn } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -78,6 +78,22 @@ function Index() {
             {DEMO.map((t, i) => <Bubble key={i} turn={t} />)}
           </div>
         </PhoneFrame>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-5 pb-16">
+        <h2 className="font-display text-3xl font-semibold md:text-4xl">Why referrals matter</h2>
+        <p className="mt-2 max-w-2xl text-muted-foreground">Most applications never reach a person. A referral does — but only if you already know someone. Vouch closes that network gap.</p>
+        <dl className="mt-8 grid gap-4 md:grid-cols-3">
+          {PROBLEM_STATS.map((s) => (
+            <div key={s.value} className="rounded-3xl border bg-card p-6">
+              <dt className="font-display text-5xl font-semibold text-primary">{s.value}</dt>
+              <dd className="mt-2 text-sm text-muted-foreground">{s.label}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-4 text-sm text-muted-foreground">
+          <span className="font-semibold text-foreground">Free referral policy:</span> job seekers never pay and insiders are never paid. Employers pay for qualified candidates — <Link to="/companies" hash="employers" className="underline underline-offset-4">how Vouch makes money</Link>.
+        </p>
       </section>
 
       <section className="mx-auto max-w-6xl px-5 pb-16">
