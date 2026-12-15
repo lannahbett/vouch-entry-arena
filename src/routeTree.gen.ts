@@ -20,6 +20,7 @@ import { Route as StoryRouteImport } from './routes/story'
 import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiBrainRouteImport } from './routes/api/brain'
 import { Route as ApiCompaniesRouteImport } from './routes/api/companies'
+import { Route as ApiFeedbackRouteImport } from './routes/api/feedback'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMetricsRouteImport } from './routes/api/metrics'
 import { Route as ApiTurnsRouteImport } from './routes/api/turns'
@@ -84,6 +85,11 @@ const ApiCompaniesRoute = ApiCompaniesRouteImport.update({
   path: '/api/companies',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFeedbackRoute = ApiFeedbackRouteImport.update({
+  id: '/api/feedback',
+  path: '/api/feedback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
@@ -137,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/try': typeof TryRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/companies': typeof ApiCompaniesRoute
+  '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/metrics': typeof ApiMetricsRoute
   '/api/turns': typeof ApiTurnsRoute
@@ -158,6 +165,7 @@ export interface FileRoutesByTo {
   '/try': typeof TryRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/companies': typeof ApiCompaniesRoute
+  '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/metrics': typeof ApiMetricsRoute
   '/api/turns': typeof ApiTurnsRoute
@@ -180,6 +188,7 @@ export interface FileRoutesById {
   '/try': typeof TryRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/companies': typeof ApiCompaniesRoute
+  '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/metrics': typeof ApiMetricsRoute
   '/api/turns': typeof ApiTurnsRoute
@@ -203,6 +212,7 @@ export interface FileRouteTypes {
     | '/try'
     | '/api/brain'
     | '/api/companies'
+    | '/api/feedback'
     | '/api/health'
     | '/api/metrics'
     | '/api/turns'
@@ -224,6 +234,7 @@ export interface FileRouteTypes {
     | '/try'
     | '/api/brain'
     | '/api/companies'
+    | '/api/feedback'
     | '/api/health'
     | '/api/metrics'
     | '/api/turns'
@@ -245,6 +256,7 @@ export interface FileRouteTypes {
     | '/try'
     | '/api/brain'
     | '/api/companies'
+    | '/api/feedback'
     | '/api/health'
     | '/api/metrics'
     | '/api/turns'
@@ -267,6 +279,7 @@ export interface RootRouteChildren {
   TryRoute: typeof TryRoute
   ApiBrainRoute: typeof ApiBrainRoute
   ApiCompaniesRoute: typeof ApiCompaniesRoute
+  ApiFeedbackRoute: typeof ApiFeedbackRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMetricsRoute: typeof ApiMetricsRoute
   ApiTurnsRoute: typeof ApiTurnsRoute
@@ -356,6 +369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCompaniesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/feedback': {
+      id: '/api/feedback'
+      path: '/api/feedback'
+      fullPath: '/api/feedback'
+      preLoaderRoute: typeof ApiFeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/health': {
       id: '/api/health'
       path: '/api/health'
@@ -427,6 +447,7 @@ const rootRouteChildren: RootRouteChildren = {
   TryRoute: TryRoute,
   ApiBrainRoute: ApiBrainRoute,
   ApiCompaniesRoute: ApiCompaniesRoute,
+  ApiFeedbackRoute: ApiFeedbackRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiMetricsRoute: ApiMetricsRoute,
   ApiTurnsRoute: ApiTurnsRoute,

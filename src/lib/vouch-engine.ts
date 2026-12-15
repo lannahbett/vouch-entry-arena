@@ -8,12 +8,15 @@
 
 import {
   detectReferrerDecisionIntent,
+  detectRoleIntent,
   detectSeekerActionIntent,
   detectSideQuestion,
   extractFirstUrl,
   extractOnboardingFields,
   isGreetingOrStart,
+  parseFeedbackCommand,
   type PartialProfile,
+  type RoleIntent,
   type SideQuestionKind,
 } from "./freetext-parser";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
@@ -21,9 +24,12 @@ import {
   createReferralRequest,
   findPendingReferralForReferrerPhone,
   findVerifiedReferrerMatch,
+  getReferrerByPhoneAnyStatus,
   getVerifiedConnectorCompanies,
+  getVerifiedReferrerByPhone,
   recordPilotLead,
   recordSeekerOnboarded,
+  recordUserFeedback,
   resetStoreForTests,
   resolveReferralRequest,
   type ReferralRequestRecord,
@@ -69,6 +75,8 @@ export type JobEvaluation = {
 export type BrainSession = {
   sessionId: string;
   stage: BrainStage;
+  activeRole?: RoleIntent;
+  awaitingFeedback?: boolean;
   profile?: SeekerProfile;
   partialProfile?: PartialProfile;
   pendingJobText?: string;
@@ -102,6 +110,7 @@ export type BrainResponse = {
   ok: true;
   sessionId: string;
   stage: BrainStage;
+  activeRole?: RoleIntent;
   replies: string[];
   referrerPreview?: string;
   seekerNotification?: string;
@@ -647,6 +656,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       ok: true,
       sessionId,
       stage: session.stage,
+      ...(session.activeRole ? { activeRole: session.activeRole } : {}),
       replies,
       ...extra,
       simulation: !isLinq,
@@ -797,9 +807,18 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     ];
   }
 
+  const verifiedReferrer = req.seekerPhone
+    ? getVerifiedReferrerByPhone(req.seekerPhone)
+    : undefined;
+  const anyReferrer = req.seekerPhone ? getReferrerByPhoneAnyStatus(req.seekerPhone) : undefined;
+
+  const referrerWelcomeBack = (ref: ReferrerRecord) =>
+    `Welcome back, ${ref.name}! You are active as an insider for ${ref.company}. We will text you when a candidate matches your background. (Text SEEK if you're looking for a job yourself.)`;
+
   // Global trust & safety commands
   if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
     session.optedOut = true;
+    delete session.awaitingFeedback;
     return finish([
       "Got it — you won't receive more texts from Vouch. Text START anytime if you'd like to come back.",
     ]);
@@ -819,9 +838,43 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.job;
     delete session.referralStatus;
     delete session.optedOut;
+    delete session.awaitingFeedback;
+    delete session.activeRole;
     session.stage = "idle";
     return finish([
       "Done. Your Vouch profile and conversation data have been deleted. Text START anytime if you want to begin again.",
+    ]);
+  }
+
+  // Product experience feedback capture (FEEDBACK or follow-up message after bare FEEDBACK)
+  const feedbackCmd = parseFeedbackCommand(text);
+  if (feedbackCmd) {
+    if (feedbackCmd.inlineText.length > 0) {
+      delete session.awaitingFeedback;
+      recordUserFeedback({
+        message: feedbackCmd.inlineText,
+        role: session.activeRole ?? (verifiedReferrer ? "referrer" : "seeker"),
+        sessionId,
+      });
+      return finish([
+        "Thanks for your feedback! 💙 Our team reads every note and uses it to improve Vouch.",
+      ]);
+    }
+    session.awaitingFeedback = true;
+    return finish([
+      "We'd love your honest feedback on Vouch! Reply with one message about what worked or what felt confusing.",
+    ]);
+  }
+
+  if (session.awaitingFeedback && cmd !== "START" && !detectRoleIntent(text)) {
+    delete session.awaitingFeedback;
+    recordUserFeedback({
+      message: text,
+      role: session.activeRole ?? (verifiedReferrer ? "referrer" : "seeker"),
+      sessionId,
+    });
+    return finish([
+      "Thanks for your feedback! 💙 Our team reads every note and uses it to improve Vouch.",
     ]);
   }
 
@@ -829,6 +882,52 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   const sideQuestion = detectSideQuestion(text);
   if (sideQuestion) {
     return finish([buildSideQuestionAnswer(sideQuestion, session.stage)]);
+  }
+
+  // Dual-identity role switcher: SEEK / REFER / HIRE (PILOT) & natural phrases — never wipes saved profile
+  const roleIntent = detectRoleIntent(text);
+  if (roleIntent === "referrer") {
+    session.activeRole = "referrer";
+    delete session.optedOut;
+    delete session.awaitingFeedback;
+    if (verifiedReferrer) {
+      return finish([referrerWelcomeBack(verifiedReferrer)]);
+    }
+    if (anyReferrer && !anyReferrer.verified) {
+      return finish([
+        `I see your ${anyReferrer.company} registration is still waiting for work-email verification. Finish verifying at ${PUBLIC_ORIGIN}/refer, then text START here.`,
+      ]);
+    }
+    return finish([
+      `Awesome — we'd love to have you as a Vouch insider! Verify your company email at ${PUBLIC_ORIGIN}/refer (takes 30 seconds). Once verified, text START here and we'll only text you when a candidate matches your background. (Text SEEK anytime if you're looking for a job yourself.)`,
+    ]);
+  }
+
+  if (roleIntent === "recruiter") {
+    session.activeRole = "recruiter";
+    session.stage = "pilot_intake";
+    delete session.optedOut;
+    delete session.awaitingFeedback;
+    return finish([
+      "Welcome to the Vouch Founding Partner Pilot ($49 one-time, runs until Mar 31, 2027). Reply with your company name and work email so we can set up your verified team badge and weekly partner report.",
+    ]);
+  }
+
+  if (roleIntent === "seeker") {
+    session.activeRole = "seeker";
+    delete session.optedOut;
+    delete session.awaitingFeedback;
+    if (session.profile) {
+      session.stage = "awaiting_job";
+      return finish([
+        `Switched to job seeker mode, ${session.profile.name}! Your profile (${session.profile.school}, ${session.profile.employer}) is still saved. Send me a job link whenever you're ready.`,
+      ]);
+    }
+    session.stage = "onboarding";
+    delete session.partialProfile;
+    return finish([
+      "Switched to job seeker mode! First, what's your name, the last place you studied, and your most recent employer?",
+    ]);
   }
 
   // Referrer commands (YES / FLAG / NO — exact or natural phrasing) when a referral request is pending
@@ -876,33 +975,59 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     return finish([referrerReply, seekerNotification], { seekerNotification });
   }
 
-  // Employer Founding Partner Pilot command (from /pricing "Apply for the pilot — text PILOT")
-  if (cmd === "PILOT") {
-    session.stage = "pilot_intake";
-    delete session.optedOut;
-    return finish([
-      "Welcome to the Vouch Founding Partner Pilot ($49 one-time, runs until Mar 31, 2027). Reply with your company name and work email so we can set up your verified team badge and weekly partner report.",
-    ]);
-  }
-
-  // Explicit START resets seeker conversation cleanly
+  // Explicit START: recognize verified referrers first without forcing seeker onboarding
   if (cmd === "START") {
+    delete session.optedOut;
+    delete session.awaitingFeedback;
+    if (verifiedReferrer && session.activeRole !== "seeker") {
+      session.activeRole = "referrer";
+      return finish([referrerWelcomeBack(verifiedReferrer)]);
+    }
+    session.activeRole = "seeker";
     session.stage = "onboarding";
     delete session.job;
     delete session.partialProfile;
     delete session.pendingJobText;
     delete session.referralStatus;
-    delete session.optedOut;
     return finish([
       "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
     ]);
   }
 
+  // If currently in referrer mode and they paste a job link, switch smoothly to seeker mode without wiping anything
+  if (session.activeRole === "referrer") {
+    const pastedUrl = extractFirstUrl(text);
+    if (pastedUrl) {
+      session.activeRole = "seeker";
+      if (session.profile) {
+        return finish(evaluateJobInput(session, session.profile, text, req));
+      }
+      session.stage = "onboarding";
+      session.pendingJobText = text;
+      return finish([
+        "Got your job link! Switching to job seeker mode — first, what's your name, the last place you studied, and your most recent employer?",
+      ]);
+    }
+    if (verifiedReferrer) {
+      return finish([referrerWelcomeBack(verifiedReferrer)]);
+    }
+    return finish([
+      `You're in insider mode. Verify your company email at ${PUBLIC_ORIGIN}/refer, or text SEEK to look for a job yourself.`,
+    ]);
+  }
+
   switch (session.stage) {
     case "idle": {
+      // Verified referrer greeting from idle -> welcome back as insider (don't force seeker onboarding!)
+      if (verifiedReferrer && isGreetingOrStart(text) && !extractFirstUrl(text)) {
+        session.activeRole = "referrer";
+        return finish([referrerWelcomeBack(verifiedReferrer)]);
+      }
+
       // Auto-start if user pastes a job link right away — save it so we evaluate it right after onboarding
       const firstUrl = extractFirstUrl(text);
       if (firstUrl) {
+        session.activeRole = "seeker";
         session.stage = "onboarding";
         session.pendingJobText = text;
         delete session.partialProfile;
@@ -914,6 +1039,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       // Auto-start if user opens with a full or partial intro ("Hi I'm Ali from LUMS, worked at Careem")
       const introFields = extractOnboardingFields(text);
       if (introFields.name && introFields.school && introFields.employer) {
+        session.activeRole = "seeker";
         session.profile = {
           name: introFields.name,
           school: introFields.school,
@@ -929,6 +1055,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       // Auto-start on natural greetings ("hi", "hey", "hello", "can you help me get referred?")
       if (isGreetingOrStart(text)) {
+        session.activeRole = "seeker";
         session.stage = "onboarding";
         delete session.partialProfile;
         return finish([
@@ -936,7 +1063,9 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         ]);
       }
 
-      return finish(["Hi! Text START (or just send a job link) to begin. 🙂"]);
+      return finish([
+        "Hi! Text START (or SEEK for a job, REFER to help others, HIRE for the employer pilot) to begin. 🙂",
+      ]);
     }
 
     case "pilot_intake": {

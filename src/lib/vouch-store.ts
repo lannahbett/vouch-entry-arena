@@ -69,6 +69,16 @@ export type PilotLeadRecord = {
   createdAt: number;
 };
 
+export type UserFeedbackRecord = {
+  id: string;
+  sessionId?: string;
+  role: "seeker" | "referrer" | "recruiter" | "visitor";
+  message: string;
+  rating?: number;
+  page?: string;
+  createdAt: number;
+};
+
 export type PitchMetrics = {
   seekersOnboarded: number;
   verifiedReferrers: number;
@@ -84,6 +94,7 @@ export type PitchMetrics = {
   avgReplyTimeSeconds: number | null;
   medianReplyTimeSeconds: number | null;
   pilotLeads: number;
+  feedbackNotes: number;
   byCompanyDomain: Record<
     string,
     {
@@ -99,11 +110,13 @@ export type PitchMetrics = {
 };
 
 const VERIFY_TTL_MS = 15 * 60 * 1000;
+const FOLLOWUP_STALE_MS = 48 * 60 * 60 * 1000;
 
 const referrers = new Map<string, ReferrerRecord>();
 const referralRequests = new Map<string, ReferralRequestRecord>();
 const onboardedSeekerIds = new Set<string>();
 const pilotLeads: PilotLeadRecord[] = [];
+const userFeedbackList: UserFeedbackRecord[] = [];
 
 export function normalizePhone(raw: string): string {
   const trimmed = raw.trim();
@@ -309,11 +322,34 @@ export function getVerifiedReferrerByPhone(rawPhone: string): ReferrerRecord | u
   const normalized = normalizePhone(rawPhone);
   if (!normalized) return undefined;
   for (const ref of referrers.values()) {
-    if (ref.verified && ref.phone === normalized) {
+    if (ref.verified && !ref.optedOut && ref.phone === normalized) {
       return ref;
     }
   }
   return undefined;
+}
+
+export function getReferrerByPhoneAnyStatus(rawPhone: string): ReferrerRecord | undefined {
+  const normalized = normalizePhone(rawPhone);
+  if (!normalized) return undefined;
+  let fallback: ReferrerRecord | undefined;
+  for (const ref of referrers.values()) {
+    if (ref.phone === normalized) {
+      if (ref.verified && !ref.optedOut) return ref;
+      fallback = ref;
+    }
+  }
+  return fallback;
+}
+
+export function getStalePendingReferrals(nowMs: number = Date.now()): ReferralRequestRecord[] {
+  const stale: ReferralRequestRecord[] = [];
+  for (const req of referralRequests.values()) {
+    if (req.status === "pending" && nowMs - req.createdAt >= FOLLOWUP_STALE_MS) {
+      stale.push(req);
+    }
+  }
+  return stale;
 }
 
 export function markReferrerOptedOutByPhone(rawPhone: string): boolean {
@@ -542,6 +578,32 @@ export function recordPilotLead(sessionId: string, note: string): PilotLeadRecor
   return lead;
 }
 
+export function recordUserFeedback(params: {
+  message: string;
+  role?: "seeker" | "referrer" | "recruiter" | "visitor";
+  sessionId?: string;
+  rating?: number;
+  page?: string;
+}): UserFeedbackRecord {
+  const record: UserFeedbackRecord = {
+    id: crypto.randomUUID(),
+    role: params.role ?? "visitor",
+    message: params.message.trim().slice(0, 1000),
+    createdAt: Date.now(),
+  };
+  if (params.sessionId) record.sessionId = params.sessionId;
+  if (typeof params.rating === "number" && params.rating >= 1 && params.rating <= 5) {
+    record.rating = Math.round(params.rating);
+  }
+  if (params.page) record.page = params.page.trim().slice(0, 120);
+  userFeedbackList.push(record);
+  return record;
+}
+
+export function getUserFeedbackList(limit = 20): UserFeedbackRecord[] {
+  return userFeedbackList.slice(-Math.max(1, Math.min(limit, 50))).reverse();
+}
+
 /**
  * Privacy-safe aggregate pitch metrics (zero seeker or referrer PII).
  */
@@ -624,6 +686,7 @@ export function getPitchMetrics(): PitchMetrics {
     avgReplyTimeSeconds,
     medianReplyTimeSeconds,
     pilotLeads: pilotLeads.length,
+    feedbackNotes: userFeedbackList.length,
     byCompanyDomain,
   };
 }
@@ -633,6 +696,7 @@ export function resetStoreForTests(): void {
   referralRequests.clear();
   onboardedSeekerIds.clear();
   pilotLeads.length = 0;
+  userFeedbackList.length = 0;
 }
 
 /* ---------- Stateless signed verification tokens + durable snapshot persistence ---------- */
@@ -644,6 +708,7 @@ type StoreSnapshot = {
   referralRequests: ReferralRequestRecord[];
   onboardedSeekerIds: string[];
   pilotLeads: PilotLeadRecord[];
+  userFeedbackList?: UserFeedbackRecord[];
 };
 
 export async function hydrateVouchStore(): Promise<void> {
@@ -677,6 +742,15 @@ export async function hydrateVouchStore(): Promise<void> {
       }
     }
   }
+  if (Array.isArray(snap.userFeedbackList)) {
+    const existingFb = new Set(userFeedbackList.map((f) => f.id));
+    for (const fb of snap.userFeedbackList) {
+      if (fb && typeof fb.id === "string" && !existingFb.has(fb.id)) {
+        userFeedbackList.push(fb);
+        existingFb.add(fb.id);
+      }
+    }
+  }
 }
 
 export async function persistVouchStore(): Promise<boolean> {
@@ -685,6 +759,7 @@ export async function persistVouchStore(): Promise<boolean> {
     referralRequests: Array.from(referralRequests.values()),
     onboardedSeekerIds: Array.from(onboardedSeekerIds),
     pilotLeads: [...pilotLeads],
+    userFeedbackList: [...userFeedbackList],
   };
   return writePersistentJson(STORE_SNAPSHOT_KEY, snap);
 }

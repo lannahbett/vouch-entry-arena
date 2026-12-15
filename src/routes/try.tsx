@@ -113,78 +113,108 @@ function TryPage() {
 
   return (
     <>
-    <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
-      <div>
-        <PageIntro eyebrow="Simulator" title="Try the conversation">
-          This is exactly how Vouch feels over text. Start with START, then follow along — or tap
-          the suggestions.
-        </PageIntro>
-        <div className="mt-6">
-          <SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge>
-        </div>
-        <div className="mt-8 flex flex-wrap gap-2">
-          {quickButtons.map((q) => (
-            <button
-              key={q}
-              disabled={sending}
-              onClick={() => void send(q, REFERRER_QUICK.includes(q) ? "referrer" : "seeker")}
-              className="rounded-full border bg-card px-4 py-2 text-sm hover:bg-secondary disabled:opacity-50"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-        <div className="mt-8 rounded-2xl border bg-card p-5">
-          <p className="text-xs font-medium uppercase tracking-wide text-accent">Coming in v0.4</p>
-          <h2 className="mt-1 font-display text-lg font-semibold">One number, every role</h2>
-          <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            <li><strong className="text-foreground">SEEK</strong> — I'm looking for a job</li>
-            <li><strong className="text-foreground">REFER</strong> — I work at a company and want to help</li>
-            <li><strong className="text-foreground">HIRE</strong> — my company is hiring ($49 pilot)</li>
-          </ul>
-          <p className="mt-3 text-xs text-muted-foreground">Switch any time without losing your profile.</p>
-        </div>
-        <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
-          Start over
-        </button>
-        <ScanToText title="Prefer real texts? Scan this" className="mt-8 hidden max-w-md md:flex" />
-      </div>
-      <PhoneFrame>
-        <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
-          {turns.length === 0 && (
-            <p className="pt-40 text-center text-sm text-muted-foreground">Text START to begin</p>
-          )}
-          {turns.map((t, i) => (
-            <Bubble key={i} turn={t} />
-          ))}
-          <div ref={endRef} />
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send(input);
-          }}
-          className="flex gap-2 border-t p-3"
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Text message"
-            aria-label="Message"
-            className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
-          />
-          <button
-            type="submit"
-            disabled={sending}
-            aria-label="Send"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
-          >
-            <Send className="h-4 w-4" />
+      <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
+        <div>
+          <PageIntro eyebrow="Simulator" title="Try the conversation">
+            This is exactly how Vouch feels over text. Start with START, then follow along — or tap
+            the suggestions.
+          </PageIntro>
+          <div className="mt-6">
+            <SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge>
+          </div>
+          <div className="mt-8 flex flex-wrap gap-2">
+            {quickButtons.map((q) => (
+              <button
+                key={q}
+                disabled={sending}
+                onClick={() => void send(q, REFERRER_QUICK.includes(q) ? "referrer" : "seeker")}
+                className="rounded-full border bg-card px-4 py-2 text-sm hover:bg-secondary disabled:opacity-50"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+          <div className="mt-8 rounded-2xl border bg-card p-5">
+            <p className="text-xs font-medium uppercase tracking-wide text-accent">Live in v0.4</p>
+            <h2 className="mt-1 font-display text-lg font-semibold">One number, every role</h2>
+            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+              <li>
+                <strong className="text-foreground">SEEK</strong> — I'm looking for a job
+              </li>
+              <li>
+                <strong className="text-foreground">REFER</strong> — I work at a company and want to
+                help
+              </li>
+              <li>
+                <strong className="text-foreground">HIRE</strong> — my company is hiring ($49 pilot)
+              </li>
+              <li>
+                <strong className="text-foreground">FEEDBACK</strong> — share a note about your
+                experience
+              </li>
+            </ul>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {(["SEEK", "REFER", "HIRE", "FEEDBACK"] as const).map((cmd) => (
+                <button
+                  key={cmd}
+                  disabled={sending}
+                  onClick={() => void send(cmd, "seeker")}
+                  className="rounded-full border bg-background px-3 py-1 text-xs font-medium hover:bg-secondary disabled:opacity-50"
+                >
+                  {cmd}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Switch any time without losing your profile.
+            </p>
+          </div>
+          <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
+            Start over
           </button>
-        </form>
-      </PhoneFrame>
-    </div>
-    <section className="mx-auto max-w-6xl px-5 pb-20"><InsiderPreview /></section>
+          <ScanToText
+            title="Prefer real texts? Scan this"
+            className="mt-8 hidden max-w-md md:flex"
+          />
+        </div>
+        <PhoneFrame>
+          <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
+            {turns.length === 0 && (
+              <p className="pt-40 text-center text-sm text-muted-foreground">Text START to begin</p>
+            )}
+            {turns.map((t, i) => (
+              <Bubble key={i} turn={t} />
+            ))}
+            <div ref={endRef} />
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send(input);
+            }}
+            className="flex gap-2 border-t p-3"
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Text message"
+              aria-label="Message"
+              className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+            />
+            <button
+              type="submit"
+              disabled={sending}
+              aria-label="Send"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </PhoneFrame>
+      </div>
+      <section className="mx-auto max-w-6xl px-5 pb-20">
+        <InsiderPreview />
+      </section>
     </>
   );
 }

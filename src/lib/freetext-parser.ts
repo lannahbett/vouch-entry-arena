@@ -11,6 +11,67 @@ export type PartialProfile = {
 
 export type SideQuestionKind = "free" | "privacy" | "companies" | "how";
 
+export type RoleIntent = "seeker" | "referrer" | "recruiter";
+
+/**
+ * Detects explicit or conversational role switches:
+ * - REFER / "I want to refer" / "I want to vouch" / "I work at ..." -> referrer
+ * - SEEK / "I'm looking for a job" -> seeker
+ * - HIRE / PILOT / "I want to hire" -> recruiter
+ */
+export function detectRoleIntent(text: string): RoleIntent | null {
+  const clean = text.trim();
+  if (!clean) return null;
+  const upper = clean.toUpperCase();
+  const lower = clean.toLowerCase();
+
+  if (upper === "REFER") return "referrer";
+  if (upper === "SEEK") return "seeker";
+  if (upper === "HIRE" || upper === "PILOT") return "recruiter";
+
+  // Referrer conversational phrases
+  if (
+    /\b(want\s+to\s+refer|would\s+like\s+to\s+refer|like\s+to\s+refer|refer\s+people|want\s+to\s+vouch|vouch\s+for\s+people|become\s+a\s+referrer|sign\s+up\s+as\s+a?\s*(referrer|insider)|i'?m\s+an?\s*(referrer|insider)|registered\s+(with\s+my\s+company\s+email|as\s+a?\s*referrer)|switch\s+to\s+referrer)\b/i.test(
+      lower,
+    ) ||
+    (/^i\s+work\s+at\s+/i.test(lower) && !/\b(looking\s+for|apply|job\s+link)\b/i.test(lower))
+  ) {
+    return "referrer";
+  }
+
+  // Recruiter / employer pilot conversational phrases
+  if (
+    /\b(want\s+to\s+hire|would\s+like\s+to\s+hire|we\s+are\s+hiring|we'?re\s+hiring|my\s+company\s+is\s+hiring|join\s+the\s+pilot|founding\s+partner\s+pilot|for\s+employers)\b/i.test(
+      lower,
+    )
+  ) {
+    return "recruiter";
+  }
+
+  // Seeker explicit role-switch phrases
+  if (
+    /\b(switch\s+to\s+seeker|i'?m\s+looking\s+for\s+a\s+job|looking\s+for\s+a\s+job\s+myself|want\s+to\s+find\s+a\s+job|need\s+a\s+referral\s+myself)\b/i.test(
+      lower,
+    )
+  ) {
+    return "seeker";
+  }
+
+  return null;
+}
+
+/**
+ * Detects `FEEDBACK` or `FEEDBACK: <text>` / `FEEDBACK <text>` commands.
+ * Returns `{ inlineText }` (empty string if user only sent bare `FEEDBACK`), or `null` if not feedback.
+ */
+export function parseFeedbackCommand(text: string): { inlineText: string } | null {
+  const trimmed = text.trim();
+  const match = trimmed.match(/^feedback(?:\s*[:\-–—]\s*|\s+(.+)|$)/i);
+  if (!match) return null;
+  const rest = trimmed.replace(/^feedback\s*[:\-–—]?\s*/i, "").trim();
+  return { inlineText: rest };
+}
+
 /** Extracts the first http(s) URL anywhere inside a free-text message. */
 export function extractFirstUrl(text: string): string | null {
   const match = text.match(/https?:\/\/[^\s<>]+/i);

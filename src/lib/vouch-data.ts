@@ -26,6 +26,7 @@ export const API = {
   verifyReferrer: "/api/referrers/verify",
   companies: "/api/companies",
   metrics: "/api/metrics",
+  feedback: "/api/feedback",
 };
 
 export type ConnectorCompany = {
@@ -38,12 +39,54 @@ export type ConnectorCompany = {
 };
 
 export const SAMPLE_COMPANIES: ConnectorCompany[] = [
-  { name: "Acme", industry: "Product & design", city: "Remote · EU", verifiedReferrers: 3, sharedSchools: ["LUMS", "IBA Karachi"], status: "active" },
-  { name: "Northwind Labs", industry: "Software", city: "Budapest", verifiedReferrers: 2, sharedSchools: ["BME", "ELTE"], status: "active" },
-  { name: "Bluepeak Health", industry: "Healthtech", city: "Berlin", verifiedReferrers: 1, sharedSchools: ["TU Berlin"], status: "recruiting" },
-  { name: "Harbor Finance", industry: "Fintech", city: "London", verifiedReferrers: 2, sharedSchools: ["LSE", "LUMS"], status: "active" },
-  { name: "Lumen Retail", industry: "E-commerce", city: "Amsterdam", verifiedReferrers: 1, sharedSchools: ["UvA"], status: "recruiting" },
-  { name: "Orbit Mobility", industry: "Mobility", city: "Dubai", verifiedReferrers: 2, sharedSchools: ["NUST", "LUMS"], status: "active" },
+  {
+    name: "Acme",
+    industry: "Product & design",
+    city: "Remote · EU",
+    verifiedReferrers: 3,
+    sharedSchools: ["LUMS", "IBA Karachi"],
+    status: "active",
+  },
+  {
+    name: "Northwind Labs",
+    industry: "Software",
+    city: "Budapest",
+    verifiedReferrers: 2,
+    sharedSchools: ["BME", "ELTE"],
+    status: "active",
+  },
+  {
+    name: "Bluepeak Health",
+    industry: "Healthtech",
+    city: "Berlin",
+    verifiedReferrers: 1,
+    sharedSchools: ["TU Berlin"],
+    status: "recruiting",
+  },
+  {
+    name: "Harbor Finance",
+    industry: "Fintech",
+    city: "London",
+    verifiedReferrers: 2,
+    sharedSchools: ["LSE", "LUMS"],
+    status: "active",
+  },
+  {
+    name: "Lumen Retail",
+    industry: "E-commerce",
+    city: "Amsterdam",
+    verifiedReferrers: 1,
+    sharedSchools: ["UvA"],
+    status: "recruiting",
+  },
+  {
+    name: "Orbit Mobility",
+    industry: "Mobility",
+    city: "Dubai",
+    verifiedReferrers: 2,
+    sharedSchools: ["NUST", "LUMS"],
+    status: "active",
+  },
 ];
 
 export type ChangelogEntry = {
@@ -57,14 +100,14 @@ export type ChangelogEntry = {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "v0.4",
-    date: "December 16, 2026 (in progress)",
+    date: "December 15, 2026",
     title: "From Feedback",
     fromFeedback: true,
     items: [
-      "Vouch will recognise who is texting: job seeker, insider who refers, or company that is hiring.",
-      "One number for every role: text SEEK to look for a job, REFER to help others, HIRE to join the $49 pilot.",
-      "Insiders keep their verified status when they also look for a job themselves.",
-      "The browser simulator now explains the three roles and their commands.",
+      "Vouch recognises who is texting: verified insider, job seeker, or hiring employer — no more forcing verified referrers through seeker onboarding.",
+      "One number for every role: text SEEK to look for a job, REFER to help others, HIRE to join the $49 pilot, or switch anytime without losing your saved profile.",
+      "Users can text FEEDBACK anytime (or submit via /api/feedback) to share product experience notes.",
+      "The browser simulator includes one-tap SEEK, REFER, HIRE, and FEEDBACK role commands.",
     ],
   },
   {
@@ -118,7 +161,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [
       "Real Linq number +1 (415) 294-3539 is live.",
       "Scan-to-text QR code for desktop visitors.",
-      "3-step \"Get started\" guide on the home page.",
+      '3-step "Get started" guide on the home page.',
       "Trust & safety promises on the home and referrer pages.",
       "Clearer referrer page: request limits and verification note.",
     ],
@@ -142,7 +185,10 @@ export type Turn = { from: "seeker" | "vouch" | "referrer"; text: string; at?: s
 
 export const SAMPLE_TURNS: Turn[] = [
   { from: "seeker", text: "START" },
-  { from: "vouch", text: "Hi! 👋 I'm Vouch. What's your name, the last place you studied, and your most recent employer?" },
+  {
+    from: "vouch",
+    text: "Hi! 👋 I'm Vouch. What's your name, the last place you studied, and your most recent employer?",
+  },
   { from: "seeker", text: "S***, LUMS, Careem" },
   { from: "vouch", text: "Thanks! Now send me a job link." },
   { from: "seeker", text: "https://careers.acme.com/jobs/•••" },
@@ -153,17 +199,27 @@ export const SAMPLE_TURNS: Turn[] = [
 export type SimStage = "idle" | "onboarding" | "awaiting_job" | "awaiting_ask" | "sent";
 export type SimState = { stage: SimStage; name?: string };
 
-export function simulateReply(state: SimState, input: string): { state: SimState; replies: string[] } {
+export function simulateReply(
+  state: SimState,
+  input: string,
+): { state: SimState; replies: string[] } {
   const text = input.trim();
   const cmd = text.toUpperCase();
 
   if (cmd === "REPORT") {
-    return { state, replies: ["Thanks for telling us. A person on the Vouch team will review this. Referrals on Vouch are always free — never pay anyone for one."] };
+    return {
+      state,
+      replies: [
+        "Thanks for telling us. A person on the Vouch team will review this. Referrals on Vouch are always free — never pay anyone for one.",
+      ],
+    };
   }
   if (cmd === "START") {
     return {
       state: { stage: "onboarding" },
-      replies: ["Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?"],
+      replies: [
+        "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
+      ],
     };
   }
 
@@ -171,19 +227,32 @@ export function simulateReply(state: SimState, input: string): { state: SimState
     case "idle":
       return { state, replies: ["Text START to begin. 🙂"] };
     case "onboarding": {
-      const parts = text.split(",").map((p) => p.trim()).filter(Boolean);
+      const parts = text
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean);
       if (parts.length < 3) {
-        return { state, replies: ["Please send all three, separated by commas — for example: Sara, LUMS, Careem"] };
+        return {
+          state,
+          replies: ["Please send all three, separated by commas — for example: Sara, LUMS, Careem"],
+        };
       }
       const name = parts[0] ?? "there";
       return {
         state: { stage: "awaiting_job", name },
-        replies: [`Thanks, ${name}! Now send me a job link. Tip: jobs at our connector companies have the best chance of a match.`],
+        replies: [
+          `Thanks, ${name}! Now send me a job link. Tip: jobs at our connector companies have the best chance of a match.`,
+        ],
       };
     }
     case "awaiting_job": {
       if (!/^https?:\/\/\S+$/i.test(text)) {
-        return { state, replies: ["That doesn't look like a job link. Please send a link that starts with https://"] };
+        return {
+          state,
+          replies: [
+            "That doesn't look like a job link. Please send a link that starts with https://",
+          ],
+        };
       }
       return {
         state: { ...state, stage: "awaiting_ask" },
@@ -197,53 +266,95 @@ export function simulateReply(state: SimState, input: string): { state: SimState
       if (cmd === "ASK") {
         return {
           state: { ...state, stage: "sent" },
-          replies: ["Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond."],
+          replies: [
+            "Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond.",
+          ],
         };
       }
       if (cmd === "TIPS") {
-        return { state, replies: ["Tip: add one B2B project to your CV — even a case study — and mention the outcome in numbers. Reply ASK when you're ready."] };
+        return {
+          state,
+          replies: [
+            "Tip: add one B2B project to your CV — even a case study — and mention the outcome in numbers. Reply ASK when you're ready.",
+          ],
+        };
       }
-      return { state, replies: ["Reply ASK to request a referral or TIPS to improve your fit first."] };
+      return {
+        state,
+        replies: ["Reply ASK to request a referral or TIPS to improve your fit first."],
+      };
     }
     case "sent":
-      return { state, replies: ["Your request is with your Acme connection. I'll text you as soon as they reply."] };
+      return {
+        state,
+        replies: [
+          "Your request is with your Acme connection. I'll text you as soon as they reply.",
+        ],
+      };
   }
 }
 
 /* ---------- v0.3 content ---------- */
 
 export const PROBLEM_STATS = [
-  { value: "75–80%", label: "of resumes are filtered out by applicant tracking systems before a person reads them" },
+  {
+    value: "75–80%",
+    label: "of resumes are filtered out by applicant tracking systems before a person reads them",
+  },
   { value: "4–9×", label: "more likely to be hired when an employee refers you" },
   { value: "<5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
 ];
 
 export const EMPLOYER_MODEL = [
-  { title: "Qualified pipeline fee", body: "Employers pay a flat fee when a Vouch-referred candidate is hired — far below 15–25% agency rates." },
-  { title: "Recruiter talent pool", body: "Recruiters subscribe to pre-vetted candidates that insiders FLAG for other open roles." },
-  { title: "Internal referral concierge", body: "Companies license Vouch to make their own employee referral programme effortless." },
+  {
+    title: "Qualified pipeline fee",
+    body: "Employers pay a flat fee when a Vouch-referred candidate is hired — far below 15–25% agency rates.",
+  },
+  {
+    title: "Recruiter talent pool",
+    body: "Recruiters subscribe to pre-vetted candidates that insiders FLAG for other open roles.",
+  },
+  {
+    title: "Internal referral concierge",
+    body: "Companies license Vouch to make their own employee referral programme effortless.",
+  },
 ];
 
 /** Sample of the text an insider receives (simulation, no real person). */
 export const SAMPLE_REFERRER_TEXT =
   "Vouch match 🤝\nA candidate who also studied at LUMS (ex-Careem) wants a referral for Product Designer at Acme.\n\nFit: 82% — Figma, UX research\nGap: B2B product experience\n\nTheir name, contact and CV stay private until you reply YES.\n\nReply YES to refer, FLAG to pass to your recruiter, NO to decline.";
 
-export const REFERRER_REPLIES: Record<"YES" | "FLAG" | "NO", { referrer: string; seeker: string }> = {
-  YES: {
-    referrer: "Thank you! Here are Sara's details and CV. Please submit through your company's official referral portal.",
-    seeker: "Great news! 🎉 Your Acme connection agreed to refer you. They'll submit you through Acme's referral portal.",
-  },
-  FLAG: {
-    referrer: "Got it. A private summary goes to your recruiter. You won't be asked again about this candidate.",
-    seeker: "Your Acme connection passed your profile to their recruiting team. We'll text you if they reach out.",
-  },
-  NO: {
-    referrer: "No problem — thanks for replying. We won't share anything about you.",
-    seeker: "This connection can't refer you right now. We'll keep looking for another match. 💪",
-  },
-};
+export const REFERRER_REPLIES: Record<"YES" | "FLAG" | "NO", { referrer: string; seeker: string }> =
+  {
+    YES: {
+      referrer:
+        "Thank you! Here are Sara's details and CV. Please submit through your company's official referral portal.",
+      seeker:
+        "Great news! 🎉 Your Acme connection agreed to refer you. They'll submit you through Acme's referral portal.",
+    },
+    FLAG: {
+      referrer:
+        "Got it. A private summary goes to your recruiter. You won't be asked again about this candidate.",
+      seeker:
+        "Your Acme connection passed your profile to their recruiting team. We'll text you if they reach out.",
+    },
+    NO: {
+      referrer: "No problem — thanks for replying. We won't share anything about you.",
+      seeker: "This connection can't refer you right now. We'll keep looking for another match. 💪",
+    },
+  };
 
-const FREE_EMAIL = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "proton.me", "protonmail.com", "aol.com", "live.com"];
+const FREE_EMAIL = [
+  "gmail.com",
+  "yahoo.com",
+  "hotmail.com",
+  "outlook.com",
+  "icloud.com",
+  "proton.me",
+  "protonmail.com",
+  "aol.com",
+  "live.com",
+];
 
 /** True when the email looks like a company address, not a personal one. */
 export function isWorkEmail(email: string): boolean {
@@ -253,7 +364,15 @@ export function isWorkEmail(email: string): boolean {
 
 /* ---------- v0.4 content: pricing, story, walkthrough ---------- */
 
-export type PriceTier = { name: string; price: string; cadence: string; buyer: string; features: string[]; note: string; highlight?: boolean };
+export type PriceTier = {
+  name: string;
+  price: string;
+  cadence: string;
+  buyer: string;
+  features: string[];
+  note: string;
+  highlight?: boolean;
+};
 
 export const PRICING: PriceTier[] = [
   {
@@ -261,7 +380,12 @@ export const PRICING: PriceTier[] = [
     price: "$0",
     cadence: "always",
     buyer: "Job seekers",
-    features: ["Text START — no app, no account", "Basic AI fit check for any job link", "Matching with verified alumni and former colleagues", "Unlimited referral requests"],
+    features: [
+      "Text START — no app, no account",
+      "Basic AI fit check for any job link",
+      "Matching with verified alumni and former colleagues",
+      "Unlimited referral requests",
+    ],
     note: "Seekers never pay for an introduction.",
   },
   {
@@ -269,7 +393,11 @@ export const PRICING: PriceTier[] = [
     price: "$5",
     cadence: "one-time",
     buyer: "Job seekers who want deeper prep",
-    features: ["Full AI fit report for 5 jobs", "Tailored CV bullet suggestions", "Deeper TIPS before you ask for a referral"],
+    features: [
+      "Full AI fit report for 5 jobs",
+      "Tailored CV bullet suggestions",
+      "Deeper TIPS before you ask for a referral",
+    ],
     note: "AI coaching only. Buying Pro never changes your matches or whether an insider says YES.",
   },
   {
@@ -277,42 +405,94 @@ export const PRICING: PriceTier[] = [
     price: "$49",
     cadence: "one-time pilot, until Mar 31, 2027",
     buyer: "Startups, recruiters and HR teams",
-    features: ["Your employees join as verified referrers under your company badge", "\"Founding partner\" listing in the companies directory", "Pre-screened candidates your own people vouch for", "Weekly partner report: referrers, requests, YES / FLAG / NO"],
+    features: [
+      "Your employees join as verified referrers under your company badge",
+      '"Founding partner" listing in the companies directory',
+      "Pre-screened candidates your own people vouch for",
+      "Weekly partner report: referrers, requests, YES / FLAG / NO",
+    ],
     note: "Less than one agency fee. This is how Vouch makes money.",
     highlight: true,
   },
 ];
 
 export const PRICING_FAQ = [
-  { q: "Why are referrals free?", a: "A referral only means something if nobody paid for it. Seekers never pay to be introduced, so every YES is genuine." },
-  { q: "Do insiders get paid?", a: "No. Vouch never pays referrers. Most company rules forbid outside payments for referrals, so we keep insiders clean." },
-  { q: "Who pays, then?", a: "Companies. They get warm, pre-screened candidates for a fraction of a 15–25% agency fee. The $49 pilot is the first step." },
-  { q: "Does Pro help me get referred?", a: "No. Pro is an AI coaching report. Matching and referral decisions are the same for everyone." },
+  {
+    q: "Why are referrals free?",
+    a: "A referral only means something if nobody paid for it. Seekers never pay to be introduced, so every YES is genuine.",
+  },
+  {
+    q: "Do insiders get paid?",
+    a: "No. Vouch never pays referrers. Most company rules forbid outside payments for referrals, so we keep insiders clean.",
+  },
+  {
+    q: "Who pays, then?",
+    a: "Companies. They get warm, pre-screened candidates for a fraction of a 15–25% agency fee. The $49 pilot is the first step.",
+  },
+  {
+    q: "Does Pro help me get referred?",
+    a: "No. Pro is an AI coaching report. Matching and referral decisions are the same for everyone.",
+  },
 ];
 
 export const STORY_STATS = [
   { value: "250+", label: "applications for a typical corporate job posting" },
-  { value: "75–80%", label: "of resumes filtered out by applicant tracking systems before a person reads them" },
+  {
+    value: "75–80%",
+    label: "of resumes filtered out by applicant tracking systems before a person reads them",
+  },
   { value: "<2–5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
-  { value: "30–40%", label: "of hires come from referrals, though referrals are only about 7% of applicants" },
+  {
+    value: "30–40%",
+    label: "of hires come from referrals, though referrals are only about 7% of applicants",
+  },
 ];
 
 export const BEFORE_AFTER = {
-  before: ["Search LinkedIn for anyone at the company", "Send 40 cold messages to strangers", "35 ignored, 5 \"sorry, I don't know you\"", "Apply anyway — resume lost in the ATS", "Ghosted"],
-  after: ["Text Vouch the job link", "AI checks your fit and finds someone from your school or past employer", "They get one short text: YES, FLAG or NO", "Your details stay private until they say YES", "A warm referral through the company's own portal"],
+  before: [
+    "Search LinkedIn for anyone at the company",
+    "Send 40 cold messages to strangers",
+    '35 ignored, 5 "sorry, I don\'t know you"',
+    "Apply anyway — resume lost in the ATS",
+    "Ghosted",
+  ],
+  after: [
+    "Text Vouch the job link",
+    "AI checks your fit and finds someone from your school or past employer",
+    "They get one short text: YES, FLAG or NO",
+    "Your details stay private until they say YES",
+    "A warm referral through the company's own portal",
+  ],
 };
 
-export type WalkthroughTrack = { id: "seeker" | "insider" | "employer"; label: string; steps: { title: string; body: string }[]; cta: { label: string; to: "/try" | "/refer" | "/pricing" } };
+export type WalkthroughTrack = {
+  id: "seeker" | "insider" | "employer";
+  label: string;
+  steps: { title: string; body: string }[];
+  cta: { label: string; to: "/try" | "/refer" | "/pricing" };
+};
 
 export const WALKTHROUGH: WalkthroughTrack[] = [
   {
     id: "seeker",
     label: "I'm looking for a job",
     steps: [
-      { title: "Text START", body: `Send START to ${SITE.linqNumberDisplay} on iMessage or SMS. No iPhone? Use the browser simulation.` },
-      { title: "Tell us about you", body: "Reply with your name, last school and most recent employer — one text." },
-      { title: "Send a job link", body: "Vouch reads the role, shows your fit, and finds an insider you have something in common with." },
-      { title: "Reply ASK", body: "The insider gets a private request. You hear back by text when they answer." },
+      {
+        title: "Text START",
+        body: `Send START to ${SITE.linqNumberDisplay} on iMessage or SMS. No iPhone? Use the browser simulation.`,
+      },
+      {
+        title: "Tell us about you",
+        body: "Reply with your name, last school and most recent employer — one text.",
+      },
+      {
+        title: "Send a job link",
+        body: "Vouch reads the role, shows your fit, and finds an insider you have something in common with.",
+      },
+      {
+        title: "Reply ASK",
+        body: "The insider gets a private request. You hear back by text when they answer.",
+      },
     ],
     cta: { label: "Try it in your browser", to: "/try" },
   },
@@ -320,9 +500,18 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
     id: "insider",
     label: "I work at a company",
     steps: [
-      { title: "Sign up with your work email", body: "We check your company domain so seekers know you're real." },
-      { title: "Get at most 1–2 texts a month", body: "Each one is a short summary of a candidate who shares your school or past employer." },
-      { title: "Reply YES, FLAG or NO", body: "YES shares their CV with you, FLAG passes them to your recruiter, NO politely declines." },
+      {
+        title: "Sign up with your work email",
+        body: "We check your company domain so seekers know you're real.",
+      },
+      {
+        title: "Get at most 1–2 texts a month",
+        body: "Each one is a short summary of a candidate who shares your school or past employer.",
+      },
+      {
+        title: "Reply YES, FLAG or NO",
+        body: "YES shares their CV with you, FLAG passes them to your recruiter, NO politely declines.",
+      },
     ],
     cta: { label: "Become a referrer", to: "/refer" },
   },
@@ -330,9 +519,18 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
     id: "employer",
     label: "I'm hiring",
     steps: [
-      { title: "Join the $49 pilot", body: "Become a founding partner and get a verified company badge." },
-      { title: "Your team vouches", body: "Your employees review candidates they share a background with." },
-      { title: "Get warm candidates", body: "Pre-screened people your own team vouched for, plus a weekly report." },
+      {
+        title: "Join the $49 pilot",
+        body: "Become a founding partner and get a verified company badge.",
+      },
+      {
+        title: "Your team vouches",
+        body: "Your employees review candidates they share a background with.",
+      },
+      {
+        title: "Get warm candidates",
+        body: "Pre-screened people your own team vouched for, plus a weekly report.",
+      },
     ],
     cta: { label: "See pricing", to: "/pricing" },
   },
