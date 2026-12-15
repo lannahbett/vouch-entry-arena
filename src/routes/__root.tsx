@@ -83,10 +83,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Vouch — Your next opportunity is one text away" },
-      { name: "description", content: "Vouch connects job seekers with verified employees who can refer them, over a simple text conversation." },
+      {
+        name: "description",
+        content:
+          "Vouch connects job seekers with verified employees who can refer them, over a simple text conversation.",
+      },
       { name: "author", content: "Vouch" },
       { property: "og:title", content: "Vouch — Your next opportunity is one text away" },
-      { property: "og:description", content: "Text a job link. Vouch finds a verified employee who shares your school or employer and asks them to refer you." },
+      {
+        property: "og:description",
+        content:
+          "Text a job link. Vouch finds a verified employee who shares your school or employer and asks them to refer you.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -115,6 +123,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
+        <script src="/u.js" async />
       </head>
       <body className="font-sans antialiased">
         {children}

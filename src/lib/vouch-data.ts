@@ -102,6 +102,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.5.1",
+    date: "December 15, 2026",
+    title: "Persistent Sessions & Live Mirror",
+    fromFeedback: true,
+    items: [
+      "Persisted every conversation session in Upstash under its own key so Vouch never forgets your name, school, employer, job link, or skills across Cloudflare Worker isolates (web and iMessage).",
+      "Persisted the latest 20 PII-redacted conversation turns in Upstash so /api/turns and the Live Mirror reflect real conversations across every Worker isolate.",
+      "Added /u.js web visitor tracking for the Merry Shipmas Linq challenge and forwarded phone numbers on /api/brain.",
+    ],
+  },
+  {
     version: "v0.5",
     date: "December 15, 2026",
     title: "Smarter Fit",

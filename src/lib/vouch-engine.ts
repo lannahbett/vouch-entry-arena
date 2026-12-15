@@ -27,6 +27,7 @@ import {
   type RoleIntent,
   type SideQuestionKind,
 } from "./freetext-parser";
+import { readPersistentJson, writePersistentJson } from "./persistent-store";
 import { getServerEnv } from "./server-env";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
 import {
@@ -289,6 +290,115 @@ export function resetEngineStateForTests() {
   sessions.clear();
   recentTurns.length = 0;
   resetStoreForTests();
+}
+
+const SESSION_KEY_PREFIX = "vouch:session:v1:";
+const TURNS_STORE_KEY = "vouch:turns:v1";
+
+function sessionStorageKey(sessionId: string): string {
+  return `${SESSION_KEY_PREFIX}${sessionId.trim().slice(0, 120)}`;
+}
+
+function sanitizeSessionForStorage(session: BrainSession): BrainSession {
+  const clone: BrainSession = { ...session };
+  if (clone.job?.realReferrer) {
+    const cleanRef: ReferrerRecord = { ...clone.job.realReferrer };
+    delete cleanRef.email;
+    clone.job = { ...clone.job, realReferrer: cleanRef };
+  }
+  return clone;
+}
+
+/**
+ * Loads a single conversation session from durable storage (Upstash / KV / Supabase)
+ * so Cloudflare Worker isolate switches NEVER forget a seeker's profile, stage, or job.
+ */
+export async function hydrateBrainSession(
+  sessionId: string,
+  readImpl: typeof readPersistentJson = readPersistentJson,
+): Promise<void> {
+  const cleanId = sessionId.trim();
+  if (!cleanId) return;
+  const stored = await readImpl<BrainSession>(sessionStorageKey(cleanId));
+  if (!stored || typeof stored !== "object" || typeof stored.stage !== "string") return;
+  const local = sessions.get(cleanId);
+  if (!local || (typeof stored.updatedAt === "number" && stored.updatedAt >= local.updatedAt)) {
+    sessions.set(cleanId, {
+      ...stored,
+      sessionId: cleanId,
+      processedMessageIds: Array.isArray(stored.processedMessageIds)
+        ? stored.processedMessageIds.slice(-MAX_MESSAGE_IDS)
+        : [],
+      updatedAt: typeof stored.updatedAt === "number" ? stored.updatedAt : Date.now(),
+    });
+  }
+}
+
+/**
+ * Persists a single conversation session back to durable storage under its own key
+ * so concurrent seekers never overwrite each other's state.
+ */
+export async function persistBrainSession(
+  sessionId: string,
+  writeImpl: typeof writePersistentJson = writePersistentJson,
+): Promise<boolean> {
+  const cleanId = sessionId.trim();
+  if (!cleanId) return false;
+  const session = sessions.get(cleanId);
+  if (!session) return false;
+  return writeImpl(sessionStorageKey(cleanId), sanitizeSessionForStorage(session));
+}
+
+/**
+ * Loads the latest PII-redacted live conversation turns from durable storage so
+ * GET /api/turns shows real conversations across every Cloudflare Worker isolate.
+ */
+export async function hydrateRedactedTurns(
+  readImpl: typeof readPersistentJson = readPersistentJson,
+): Promise<void> {
+  const stored = await readImpl<Turn[]>(TURNS_STORE_KEY);
+  if (!Array.isArray(stored) || stored.length === 0) return;
+
+  const merged: Turn[] = [];
+  const seen = new Set<string>();
+  for (const item of [...stored, ...recentTurns]) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.text !== "string" ||
+      (item.from !== "seeker" && item.from !== "vouch" && item.from !== "referrer")
+    ) {
+      continue;
+    }
+    const safeText = redactText(item.text);
+    const key = `${item.from}|${item.at ?? ""}|${safeText}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push({
+      from: item.from,
+      text: safeText,
+      ...(typeof item.at === "string" ? { at: item.at } : {}),
+    });
+  }
+
+  merged.sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+  recentTurns.length = 0;
+  recentTurns.push(...merged.slice(-MAX_TURNS));
+}
+
+/**
+ * Persists the bounded (max 20) already-redacted live turns to durable storage.
+ */
+export async function persistRedactedTurns(
+  writeImpl: typeof writePersistentJson = writePersistentJson,
+): Promise<boolean> {
+  if (recentTurns.length === 0) return false;
+  const safeTurns: Turn[] = recentTurns.slice(-MAX_TURNS).map((t) => ({
+    from: t.from,
+    text: redactText(t.text),
+    ...(t.at ? { at: t.at } : {}),
+  }));
+  return writeImpl(TURNS_STORE_KEY, safeTurns);
 }
 
 function getOrCreateSession(sessionId: string): BrainSession {

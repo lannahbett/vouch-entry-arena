@@ -28,7 +28,7 @@ describe("Vouch v0.1 API and conversation engine", () => {
   });
 
   it("GET /api/turns returns up to 5 redacted sample turns before any chat", async () => {
-    const res = handleTurnsGet();
+    const res = await handleTurnsGet();
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       ok: boolean;
@@ -67,7 +67,7 @@ describe("Vouch v0.1 API and conversation engine", () => {
     const brainRes = await handleBrainPost(req);
     expect(brainRes.status).toBe(200);
 
-    const turnsRes = handleTurnsGet();
+    const turnsRes = await handleTurnsGet();
     const turnsBody = (await turnsRes.json()) as {
       source: string;
       turns: { text: string }[];

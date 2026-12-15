@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import type { readPersistentJson, writePersistentJson } from "@/lib/persistent-store";
 import {
   enrichBrainResponseWithAI,
+  hydrateBrainSession,
+  hydrateRedactedTurns,
+  persistBrainSession,
+  persistRedactedTurns,
   processBrainMessage,
   type BrainRequest,
 } from "@/lib/vouch-engine";
@@ -8,7 +13,13 @@ import { hydrateVouchStore, persistVouchStore } from "@/lib/vouch-store";
 
 const MAX_MESSAGE_LENGTH = 2000;
 
-export async function handleBrainPost(request: Request): Promise<Response> {
+export async function handleBrainPost(
+  request: Request,
+  deps?: {
+    readJson?: typeof readPersistentJson;
+    writeJson?: typeof writePersistentJson;
+  },
+): Promise<Response> {
   let body: unknown;
   try {
     body = await request.json();
@@ -48,23 +59,46 @@ export async function handleBrainPost(request: Request): Promise<Response> {
     );
   }
 
+  const sessionId =
+    typeof raw["sessionId"] === "string" && raw["sessionId"].trim()
+      ? raw["sessionId"].trim()
+      : crypto.randomUUID();
+
   const req: BrainRequest = {
+    sessionId,
     message,
     role: raw["role"] === "referrer" ? "referrer" : "seeker",
     channel: raw["channel"] === "linq" ? "linq" : "web",
   };
-  if (typeof raw["sessionId"] === "string") {
-    req.sessionId = raw["sessionId"];
-  }
   if (typeof raw["messageId"] === "string") {
     req.messageId = raw["messageId"];
   }
+  const phone =
+    typeof raw["seekerPhone"] === "string" && raw["seekerPhone"].trim()
+      ? raw["seekerPhone"].trim()
+      : typeof raw["phone"] === "string" && raw["phone"].trim()
+        ? raw["phone"].trim()
+        : undefined;
+  if (phone) {
+    req.seekerPhone = phone;
+  }
 
-  await hydrateVouchStore();
+  await Promise.all([
+    hydrateVouchStore(),
+    hydrateBrainSession(sessionId, deps?.readJson),
+    hydrateRedactedTurns(deps?.readJson),
+  ]);
+
   const baseResult = processBrainMessage(req);
   const enriched = await enrichBrainResponseWithAI(req, baseResult);
   const { realReferrerDispatch: _internalDispatch, ...publicResult } = enriched;
-  await persistVouchStore();
+
+  await Promise.all([
+    persistVouchStore(),
+    persistBrainSession(enriched.sessionId, deps?.writeJson),
+    persistRedactedTurns(deps?.writeJson),
+  ]);
+
   return Response.json(publicResult, {
     status: 200,
     headers: { "cache-control": "no-store" },

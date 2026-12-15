@@ -13,8 +13,10 @@ import {
   verifyReferrerWorkEmail,
 } from "@/lib/vouch-store";
 import { handleBadgesGet } from "@/routes/api/badges";
+import { handleBrainPost } from "@/routes/api/brain";
 import { handleMetricsGet } from "@/routes/api/metrics";
 import { handleProfileDelete, handleProfileGet, handleProfilePost } from "@/routes/api/profile";
+import { handleTurnsGet } from "@/routes/api/turns";
 import {
   computeStripeWebhookSignature,
   handleStripeWebhookPost,
@@ -403,5 +405,81 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     expect(badgeIds).toContain("founding_connector");
     expect(badgeIds).toContain("first_vouch");
     expect(badgeIds).toContain("fast_responder");
+  });
+
+  it("persists seeker conversation sessions and live redacted /api/turns across cold Cloudflare Worker isolate wipes", async () => {
+    // Simulate Upstash Redis key-value store surviving across cold isolate restarts
+    const fakeUpstash = new Map<string, string>();
+    const storageDeps = {
+      readJson: async <T>(key: string): Promise<T | null> => {
+        const raw = fakeUpstash.get(key);
+        return raw ? (JSON.parse(raw) as T) : null;
+      },
+      writeJson: async <T>(key: string, value: T): Promise<boolean> => {
+        fakeUpstash.set(key, JSON.stringify(value));
+        return true;
+      },
+    };
+
+    const sid = "cf-worker-isolate-test";
+    const send = async (message: string) => {
+      // Wipe ALL in-memory Maps before every single request to simulate a brand-new Worker isolate!
+      resetEngineStateForTests();
+      const res = await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid, phone: "+923005551234", message }),
+        }),
+        storageDeps,
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        stage: string;
+        replies: string[];
+        fitReport?: { score: number | null; strengths: unknown[] };
+      };
+    };
+
+    // Turn 1: START
+    const t1 = await send("START");
+    expect(t1.stage).toBe("onboarding");
+
+    // Turn 2 (new isolate!): Ali, LUMS, Careem
+    const t2 = await send("Ali, LUMS, Careem");
+    expect(t2.stage).toBe("awaiting_job");
+    expect(t2.replies[0]).toContain("Thanks, Ali!");
+
+    // Turn 3 (new isolate!): Job link — must NOT forget Ali!
+    const t3 = await send("https://careers.acme.com/jobs/123");
+    expect(t3.stage).toBe("awaiting_ask");
+    expect(t3.replies.join(" ")).toContain("Product Designer at Acme");
+    expect(t3.replies.join(" ")).toContain("LUMS");
+
+    // Turn 4 (new isolate!): SKILLS
+    const t4 = await send("SKILLS: Figma, UX research, prototyping");
+    expect(t4.stage).toBe("awaiting_ask");
+    expect(t4.replies[0]).toContain("Saved your skills");
+
+    // Turn 5 (new isolate!): TIPS returns full 3/2/1 Smarter Fit report (never default greeting!)
+    const t5 = await send("TIPS");
+    expect(t5.stage).toBe("awaiting_ask");
+    expect(t5.replies[0]).toContain("3 strengths:");
+    expect(t5.replies[0]).toContain("1 CV suggestion:");
+    expect(t5.fitReport?.strengths).toHaveLength(3);
+
+    // Cold isolate GET /api/turns returns LIVE redacted turns (never sample!) with zero PII
+    resetEngineStateForTests();
+    const turnsRes = await handleTurnsGet({ readJson: storageDeps.readJson });
+    expect(turnsRes.status).toBe(200);
+    const turnsBody = (await turnsRes.json()) as {
+      source: string;
+      redacted: boolean;
+      turns: { text: string }[];
+    };
+    expect(turnsBody.source).toBe("live");
+    expect(turnsBody.redacted).toBe(true);
+    expect(turnsBody.turns.length).toBeGreaterThan(0);
+    expect(JSON.stringify(turnsBody.turns)).not.toContain("+923005551234");
   });
 });

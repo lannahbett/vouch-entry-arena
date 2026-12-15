@@ -1,7 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getRedactedTurns } from "@/lib/vouch-engine";
+import type { readPersistentJson } from "@/lib/persistent-store";
+import { getRedactedTurns, hydrateRedactedTurns } from "@/lib/vouch-engine";
 
-export function handleTurnsGet(): Response {
+export async function handleTurnsGet(deps?: {
+  readJson?: typeof readPersistentJson;
+}): Promise<Response> {
+  await hydrateRedactedTurns(deps?.readJson);
   const payload = getRedactedTurns(5);
   return Response.json(
     {

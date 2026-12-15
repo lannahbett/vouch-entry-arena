@@ -253,7 +253,7 @@ describe("Linq v0.2 webhook verification, real texts, and telemetry", () => {
     });
 
     // Verify GET /api/turns leaks ZERO raw phone numbers or seeker names
-    const turnsBody = (await handleTurnsGet().json()) as { turns: { text: string }[] };
+    const turnsBody = (await (await handleTurnsGet()).json()) as { turns: { text: string }[] };
     const serialized = JSON.stringify(turnsBody);
     expect(serialized).not.toContain("+12025559876");
     expect(serialized).not.toContain("2025559876");

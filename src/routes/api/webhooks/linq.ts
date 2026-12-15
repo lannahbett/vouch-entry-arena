@@ -6,6 +6,10 @@ import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
 import {
   enrichBrainResponseWithAI,
   handleRealReferrerDecision,
+  hydrateBrainSession,
+  hydrateRedactedTurns,
+  persistBrainSession,
+  persistRedactedTurns,
   processBrainMessage,
 } from "@/lib/vouch-engine";
 import {
@@ -116,11 +120,14 @@ export async function handleLinqWebhookPost(
 
   // 1. Check if this inbound text is a real verified referrer answering YES / FLAG / NO (exact or natural)
   const referrerDecision = detectReferrerDecisionIntent(parsed.text);
-  if (
-    parsed.senderHandle &&
-    referrerDecision &&
-    findPendingReferralForReferrerPhone(parsed.senderHandle)
-  ) {
+  const pendingForReferrer = parsed.senderHandle
+    ? findPendingReferralForReferrerPhone(parsed.senderHandle)
+    : undefined;
+  if (parsed.senderHandle && referrerDecision && pendingForReferrer) {
+    await Promise.all([
+      hydrateBrainSession(pendingForReferrer.seekerSessionId),
+      hydrateRedactedTurns(),
+    ]);
     const decisionResult = handleRealReferrerDecision({
       referrerPhone: parsed.senderHandle,
       decision: referrerDecision,
@@ -128,7 +135,11 @@ export async function handleLinqWebhookPost(
     });
 
     if (decisionResult) {
-      await persistVouchStore();
+      await Promise.all([
+        persistVouchStore(),
+        persistBrainSession(decisionResult.request.seekerSessionId),
+        persistRedactedTurns(),
+      ]);
       let repliedCount = 0;
       let seekerNotified = false;
 
@@ -182,8 +193,11 @@ export async function handleLinqWebhookPost(
     ? await hashSenderId(parsed.senderHandle, sessionSecret)
     : `chat_${parsed.chatId ?? parsed.eventId}`;
 
+  const sessionId = `linq:${senderKey}`;
+  await Promise.all([hydrateBrainSession(sessionId), hydrateRedactedTurns()]);
+
   const brainReq = {
-    sessionId: `linq:${senderKey}`,
+    sessionId,
     message: parsed.text,
     role: "seeker" as const,
     channel: "linq" as const,
@@ -203,7 +217,7 @@ export async function handleLinqWebhookPost(
     );
   }
 
-  await persistVouchStore();
+  await Promise.all([persistVouchStore(), persistBrainSession(sessionId), persistRedactedTurns()]);
 
   let repliedCount = 0;
   let referrerNotified = false;
