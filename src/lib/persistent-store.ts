@@ -19,6 +19,18 @@ export type PersistenceMode = "kv" | "upstash" | "supabase" | "memory";
 
 const STORAGE_TIMEOUT_MS = 3500;
 
+/**
+ * Returns true when running inside automated tests (Vitest / NODE_ENV=test).
+ * Prevents CI or Lovable's test runner from ever reading/writing production Upstash, KV, or Supabase.
+ */
+export function isTestRuntime(): boolean {
+  if (typeof process !== "undefined" && process.env) {
+    if (process.env["VITEST"] === "true" || process.env["VITEST"] === "1") return true;
+    if (process.env["NODE_ENV"] === "test") return true;
+  }
+  return false;
+}
+
 function getKvBinding(): KvLike | null {
   const binding = getRuntimeBinding("VOUCH_KV");
   if (
@@ -33,6 +45,7 @@ function getKvBinding(): KvLike | null {
 }
 
 export function getPersistenceMode(): PersistenceMode {
+  if (isTestRuntime()) return "memory";
   if (getKvBinding()) return "kv";
   if (getServerEnv("UPSTASH_REDIS_REST_URL") && getServerEnv("UPSTASH_REDIS_REST_TOKEN")) {
     return "upstash";

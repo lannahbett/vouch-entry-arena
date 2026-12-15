@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeStandardWebhookSignature } from "@/lib/linq";
+import { getPersistenceMode, isTestRuntime, writePersistentJson } from "@/lib/persistent-store";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
 import {
   createReferralRequest,
   getStalePendingReferrals,
+  getVerifiedConnectorCompanies,
   getVerifiedReferrerByPhone,
+  purgeLeakedTestFixturesFromStore,
   registerReferrer,
   verifyReferrerWorkEmail,
 } from "@/lib/vouch-store";
@@ -51,7 +54,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
         email: "lannara@eaton.com",
         company: "Eaton",
         schools: "ELTE",
-        phone: "+36705411424",
+        phone: "+36305550199",
       },
       BASE_NOW_MS,
     );
@@ -80,7 +83,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
             chat: { id: "chat-eaton", is_group: false },
             id: "eat-1",
             direction: "inbound",
-            sender_handle: { handle: "+36705411424", is_me: false, service: "RCS" },
+            sender_handle: { handle: "+36305550199", is_me: false, service: "RCS" },
             parts: [{ type: "text", value: "START" }],
           },
         },
@@ -103,7 +106,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     // 2. Natural referrer sentence also confirms insider status
     const phraseRes = processBrainMessage({
       sessionId: "linq:eaton-test",
-      seekerPhone: "+36705411424",
+      seekerPhone: "+36305550199",
       channel: "linq",
       message: "I would like to refer people instead. I registered with my company email already.",
     });
@@ -205,7 +208,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          message: "Great UX on mobile +36705411424",
+          message: "Great UX on mobile +36305550199",
           role: "referrer",
           rating: 5,
           page: "/refer",
@@ -219,7 +222,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     expect(listRes.status).toBe(200);
     const listText = await listRes.text();
     expect(listText).not.toContain("sara@example.com");
-    expect(listText).not.toContain("+36705411424");
+    expect(listText).not.toContain("+36305550199");
     const parsed = JSON.parse(listText) as { count: number };
     expect(parsed.count).toBe(3);
 
@@ -275,7 +278,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
           email: "lannara.secret@eaton.com",
           company: "Eaton",
           schools: "ELTE",
-          phone: "+36705411424",
+          phone: "+36305550199",
         }),
       }),
       { nowMs: BASE_NOW_MS },
@@ -313,7 +316,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     expect(verifyBody.verified).toBe(true);
     expect(verifyBody.emailDeleted).toBe(true);
 
-    const stored = getVerifiedReferrerByPhone("+36705411424");
+    const stored = getVerifiedReferrerByPhone("+36305550199");
     expect(stored).toBeDefined();
     expect(stored?.email).toBeUndefined();
     expect(stored?.emailHash).toMatch(/^eh_[0-9a-f]{24}$/);
@@ -437,5 +440,66 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     expect(stripeRes.replies[0]).toContain("Frontend Engineer at Stripe.");
     expect(stripeRes.replies[0]).not.toContain("I want a referral for");
     expect(stripeRes.replies[0]).toContain("who shares your school or past employer yet");
+  });
+
+  it("isolates Vitest from production Upstash storage and purges leaked Wise/Prezi test fixtures while preserving real referrers", async () => {
+    const prevUrl = process.env["UPSTASH_REDIS_REST_URL"];
+    const prevToken = process.env["UPSTASH_REDIS_REST_TOKEN"];
+    process.env["UPSTASH_REDIS_REST_URL"] = "https://fake-prod-upstash.example.com";
+    process.env["UPSTASH_REDIS_REST_TOKEN"] = "fake-prod-token";
+    try {
+      expect(isTestRuntime()).toBe(true);
+      expect(getPersistenceMode()).toBe("memory");
+      expect(await writePersistentJson("vouch:store:v1", { test: true })).toBe(false);
+    } finally {
+      if (prevUrl === undefined) delete process.env["UPSTASH_REDIS_REST_URL"];
+      else process.env["UPSTASH_REDIS_REST_URL"] = prevUrl;
+      if (prevToken === undefined) delete process.env["UPSTASH_REDIS_REST_TOKEN"];
+      else process.env["UPSTASH_REDIS_REST_TOKEN"] = prevToken;
+    }
+
+    // Seed one real referrer (Eaton) and two leaked test fixtures (Wise & Prezi)
+    const real = registerReferrer(
+      {
+        name: "Real Insider",
+        email: "real@eaton.com",
+        company: "Eaton",
+        schools: "ELTE",
+        phone: "+36701234567",
+      },
+      BASE_NOW_MS,
+    );
+    const fakeWise = registerReferrer(
+      {
+        name: "Anna",
+        email: "anna@wise.com",
+        company: "Wise",
+        schools: "LUMS",
+        phone: "+36301234567",
+      },
+      BASE_NOW_MS,
+    );
+    const fakePrezi = registerReferrer(
+      {
+        name: "Peter",
+        email: "peter@prezi.com",
+        company: "Prezi",
+        schools: "BME",
+        phone: "+36309998888",
+      },
+      BASE_NOW_MS,
+    );
+    if (!real.ok || !fakeWise.ok || !fakePrezi.ok) throw new Error("setup failed");
+    verifyReferrerWorkEmail(real.referrer.id, real.referrer.verifyCode, BASE_NOW_MS + 100);
+    verifyReferrerWorkEmail(fakeWise.referrer.id, fakeWise.referrer.verifyCode, BASE_NOW_MS + 100);
+    verifyReferrerWorkEmail(
+      fakePrezi.referrer.id,
+      fakePrezi.referrer.verifyCode,
+      BASE_NOW_MS + 100,
+    );
+
+    expect(purgeLeakedTestFixturesFromStore()).toBe(true);
+    const remaining = getVerifiedConnectorCompanies();
+    expect(remaining.map((c) => c.name)).toEqual(["Eaton"]);
   });
 });

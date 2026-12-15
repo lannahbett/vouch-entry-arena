@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { isTestRuntime } from "@/lib/persistent-store";
 import { getServerEnv } from "@/lib/server-env";
 import {
   createReferrerVerificationToken,
@@ -186,9 +187,11 @@ export async function handleReferrersPost(
     deps?.signingSecret,
   );
 
-  const brevoApiKey = deps?.brevoApiKey ?? getServerEnv("BREVO_API_KEY");
-  const resendApiKey = deps?.resendApiKey ?? getServerEnv("RESEND_API_KEY");
-  const fromEmail = deps?.fromEmail ?? getServerEnv("VOUCH_FROM_EMAIL");
+  // Never accidentally send real emails via env secrets during automated tests unless explicitly injected by test deps
+  const inTest = isTestRuntime();
+  const brevoApiKey = deps?.brevoApiKey ?? (inTest ? undefined : getServerEnv("BREVO_API_KEY"));
+  const resendApiKey = deps?.resendApiKey ?? (inTest ? undefined : getServerEnv("RESEND_API_KEY"));
+  const fromEmail = deps?.fromEmail ?? (inTest ? undefined : getServerEnv("VOUCH_FROM_EMAIL"));
   const emailResult = await trySendVerificationEmail({
     toEmail: rawEmail,
     name: result.referrer.name,

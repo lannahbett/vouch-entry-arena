@@ -888,12 +888,114 @@ function stripEmailForStorage(ref: ReferrerRecord): ReferrerRecord {
   return clone;
 }
 
+const LEAKED_TEST_REFERRER_PHONES = new Set([
+  "+36301234567",
+  "+36301112222",
+  "+36301112223",
+  "+36309998888",
+  "+36309990000",
+  "+447700900123",
+  "+36301119999",
+  "+36305550199",
+]);
+
+const LEAKED_TEST_SEEKER_PHONES = new Set(["+923001112222", "+36201112222"]);
+
+const LEAKED_TEST_SESSION_IDS = new Set([
+  "s-stale",
+  "emp-1",
+  "fb-user",
+  "dual-identity",
+  "dual-url",
+  "li-seeker",
+  "clean-title",
+]);
+
+const LEAKED_TEST_FEEDBACK_MESSAGES = new Set([
+  "Love how fast it replies, contact me at sara@example.com!",
+  "Switching between referrer and seeker feels super clear now.",
+  "Great UX on mobile +36705411424",
+  "Great UX on mobile +36305550199",
+]);
+
+function isLeakedTestReferrer(r: ReferrerRecord): boolean {
+  if (LEAKED_TEST_REFERRER_PHONES.has(r.phone)) return true;
+  if (r.companyDomain === "wise.com" && r.name === "Anna") return true;
+  if (r.companyDomain === "prezi.com" && r.name === "Peter") return true;
+  if (
+    r.linkedinUrl === "https://www.linkedin.com/in/tariq-bt" ||
+    r.linkedinUrl === "https://www.linkedin.com/in/maya-eaton"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isLeakedTestRequest(req: ReferralRequestRecord): boolean {
+  return (
+    LEAKED_TEST_REFERRER_PHONES.has(req.referrerPhone) ||
+    (req.seekerPhone ? LEAKED_TEST_SEEKER_PHONES.has(req.seekerPhone) : false) ||
+    LEAKED_TEST_SESSION_IDS.has(req.seekerSessionId)
+  );
+}
+
+/**
+ * Removes any automated Vitest fixtures (e.g. Wise / Prezi) that leaked into shared storage
+ * before test isolation was enforced, while preserving all real referrers and seekers.
+ */
+export function purgeLeakedTestFixturesFromStore(): boolean {
+  let changed = false;
+  for (const [id, r] of referrers.entries()) {
+    if (isLeakedTestReferrer(r)) {
+      referrers.delete(id);
+      changed = true;
+    }
+  }
+  for (const [id, req] of referralRequests.entries()) {
+    if (isLeakedTestRequest(req)) {
+      referralRequests.delete(id);
+      changed = true;
+    }
+  }
+  for (const sid of Array.from(onboardedSeekerIds)) {
+    if (LEAKED_TEST_SESSION_IDS.has(sid)) {
+      onboardedSeekerIds.delete(sid);
+      changed = true;
+    }
+  }
+  for (let i = pilotLeads.length - 1; i >= 0; i--) {
+    const lead = pilotLeads[i];
+    if (lead && (lead.sessionId === "emp-1" || lead.note === "Acme Labs, hr@acmelabs.io")) {
+      pilotLeads.splice(i, 1);
+      changed = true;
+    }
+  }
+  for (let i = userFeedbackList.length - 1; i >= 0; i--) {
+    const fb = userFeedbackList[i];
+    if (
+      fb &&
+      ((fb.sessionId && LEAKED_TEST_SESSION_IDS.has(fb.sessionId)) ||
+        LEAKED_TEST_FEEDBACK_MESSAGES.has(fb.message))
+    ) {
+      userFeedbackList.splice(i, 1);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export async function hydrateVouchStore(): Promise<void> {
   const snap = await readPersistentJson<StoreSnapshot>(STORE_SNAPSHOT_KEY);
   if (!snap) return;
+  let dirty = false;
+
   if (Array.isArray(snap.referrers)) {
     for (const r of snap.referrers) {
       if (r && typeof r.id === "string") {
+        if (isLeakedTestReferrer(r)) {
+          dirty = true;
+          continue;
+        }
         const normalized: ReferrerRecord = {
           ...r,
           verificationMethod: r.verificationMethod ?? (r.linkedinUrl ? "linkedin" : "work_email"),
@@ -904,6 +1006,7 @@ export async function hydrateVouchStore(): Promise<void> {
             normalized.emailHash = await hashWorkEmail(normalized.email);
           }
           delete normalized.email;
+          dirty = true;
         }
         referrers.set(normalized.id, normalized);
       }
@@ -912,19 +1015,33 @@ export async function hydrateVouchStore(): Promise<void> {
   if (Array.isArray(snap.referralRequests)) {
     for (const req of snap.referralRequests) {
       if (req && typeof req.id === "string") {
+        if (isLeakedTestRequest(req)) {
+          dirty = true;
+          continue;
+        }
         referralRequests.set(req.id, req);
       }
     }
   }
   if (Array.isArray(snap.onboardedSeekerIds)) {
     for (const sid of snap.onboardedSeekerIds) {
-      if (typeof sid === "string") onboardedSeekerIds.add(sid);
+      if (typeof sid === "string") {
+        if (LEAKED_TEST_SESSION_IDS.has(sid)) {
+          dirty = true;
+          continue;
+        }
+        onboardedSeekerIds.add(sid);
+      }
     }
   }
   if (Array.isArray(snap.pilotLeads)) {
     const existingIds = new Set(pilotLeads.map((p) => p.id));
     for (const lead of snap.pilotLeads) {
       if (lead && typeof lead.id === "string" && !existingIds.has(lead.id)) {
+        if (lead.sessionId === "emp-1" || lead.note === "Acme Labs, hr@acmelabs.io") {
+          dirty = true;
+          continue;
+        }
         pilotLeads.push(lead);
         existingIds.add(lead.id);
       }
@@ -934,10 +1051,27 @@ export async function hydrateVouchStore(): Promise<void> {
     const existingFb = new Set(userFeedbackList.map((f) => f.id));
     for (const fb of snap.userFeedbackList) {
       if (fb && typeof fb.id === "string" && !existingFb.has(fb.id)) {
+        if (
+          (fb.sessionId && LEAKED_TEST_SESSION_IDS.has(fb.sessionId)) ||
+          LEAKED_TEST_FEEDBACK_MESSAGES.has(fb.message)
+        ) {
+          dirty = true;
+          continue;
+        }
         userFeedbackList.push(fb);
         existingFb.add(fb.id);
       }
     }
+  }
+
+  // Also scrub any in-memory leaked fixtures if present
+  if (purgeLeakedTestFixturesFromStore()) {
+    dirty = true;
+  }
+
+  // Persist the cleaned snapshot back to Upstash immediately so Wise/Prezi disappear permanently
+  if (dirty) {
+    await persistVouchStore();
   }
 }
 
