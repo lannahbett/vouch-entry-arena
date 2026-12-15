@@ -55,6 +55,8 @@ export async function handleReferrerVerifyPost(
     {
       ok: true,
       verified: true,
+      verificationMethod: verified.referrer.verificationMethod,
+      emailDeleted: true,
       referrerId: verified.referrer.id,
       company: verified.referrer.company,
       companyDomain: verified.referrer.companyDomain,

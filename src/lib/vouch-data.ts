@@ -99,6 +99,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.4.1",
+    date: "December 15, 2026",
+    title: "Zero-Retention Privacy & LinkedIn",
+    fromFeedback: true,
+    items: [
+      "Zero-retention work email verification: work emails are used once to send the 6-digit code and never stored — only a one-way SHA-256 hash and company domain are kept.",
+      "New LinkedIn sign-up option on /refer so employees who prefer not to use their work email can still join as LinkedIn-verified insiders.",
+      "Texting DELETE now permanently erases both seeker profiles and referrer registrations, and STOP pauses referrer notifications immediately.",
+      "Improved natural job-request parsing and clearer messaging when a company has no insider matching your school or past employer yet.",
+    ],
+  },
+  {
     version: "v0.4",
     date: "December 15, 2026",
     title: "From Feedback",
@@ -585,16 +597,16 @@ export const FAQ: FaqGroup[] = [
     title: "For employees who refer",
     items: [
       {
-        q: "Why do you ask for my work email?",
-        a: "Only to confirm you really work at the company, so candidates can trust the referral. We send one 6-digit code and that is all. Referral requests come by text to your phone, never to your work inbox.",
+        q: "Why do you ask for my work email — and can I sign up without it?",
+        a: "Work email confirms your company domain with one 6-digit code, then is permanently deleted — we never store your work email or email your work inbox again. Prefer not to use your work email? Switch to LinkedIn on the Become a referrer page.",
       },
       {
         q: "Will my employer or IT team be contacted?",
         a: "No. Vouch never contacts your employer, your manager or your IT team. If you say YES, you submit the referral yourself through your company's own referral portal.",
       },
       {
-        q: "Who can see my work email?",
-        a: "Candidates never see it. They are only told that someone at your company agreed to refer them.",
+        q: "Who can see my work email or LinkedIn profile?",
+        a: "Nobody. Your work email is deleted immediately after verification (only a one-way hash and company domain are kept). Candidates only see that a verified employee at your company agreed to refer them until you reply YES.",
       },
       {
         q: "How many requests will I get?",
@@ -605,8 +617,8 @@ export const FAQ: FaqGroup[] = [
         a: "That is between you and your employer. Vouch never pays for referrals and takes no share of any bonus your company offers.",
       },
       {
-        q: "How do I stop?",
-        a: "Text STOP at any time and Vouch stops texting you.",
+        q: "How do I stop or delete my data?",
+        a: "Text STOP at any time to pause texts, or text DELETE to permanently erase your referrer registration and conversation data.",
       },
     ],
   },

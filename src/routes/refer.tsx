@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { BadgeCheck, Lock, MessageCircle } from "lucide-react";
+import { useRef, useState } from "react";
+import { BadgeCheck, Linkedin, Lock, Mail, MessageCircle } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { InsiderPreview } from "@/components/insider-preview";
 import { API, SITE, isWorkEmail, smsStartHref } from "@/lib/vouch-data";
@@ -31,6 +31,8 @@ export const Route = createFileRoute("/refer")({
 const field =
   "w-full rounded-xl border bg-background px-4 py-2.5 outline-hidden focus:ring-2 focus:ring-ring";
 
+type VerificationMethod = "work_email" | "linkedin";
+
 type PendingVerification = {
   referrerId: string;
   verificationToken?: string;
@@ -40,46 +42,93 @@ type PendingVerification = {
   verificationCode?: string;
 };
 
+function isLikelyLinkedInProfile(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "linkedin.com" && !host.endsWith(".linkedin.com")) return false;
+    return /^\/in\/[a-zA-Z0-9%._-]{2,100}\/?$/.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function Refer() {
+  const [method, setMethod] = useState<VerificationMethod>("work_email");
   const [pending, setPending] = useState<PendingVerification | null>(null);
   const [verifiedCompany, setVerifiedCompany] = useState<{
     company: string;
     domain: string;
+    method: VerificationMethod;
   } | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [emailError, setEmailError] = useState("");
+  const [linkedinError, setLinkedinError] = useState("");
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const linkedinInputRef = useRef<HTMLInputElement | null>(null);
 
   async function handleRegister(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const email = String(fd.get("email") ?? "");
-    if (!isWorkEmail(email)) {
-      setEmailError("Please use your company email, not a personal one like Gmail.");
-      return;
+    const email = String(fd.get("email") ?? "").trim();
+    const linkedinUrl = String(fd.get("linkedinUrl") ?? "").trim();
+
+    if (method === "work_email") {
+      if (!isWorkEmail(email)) {
+        setEmailError(
+          "Please use your company email, not a personal one like Gmail — or switch to LinkedIn above.",
+        );
+        emailInputRef.current?.focus();
+        emailInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      setEmailError("");
+    } else {
+      if (!isLikelyLinkedInProfile(linkedinUrl)) {
+        setLinkedinError(
+          "Please enter a valid LinkedIn profile URL (e.g. https://linkedin.com/in/your-name).",
+        );
+        linkedinInputRef.current?.focus();
+        linkedinInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      setLinkedinError("");
     }
-    setEmailError("");
+
     setFormError("");
     setSubmitting(true);
 
     try {
+      const payload: Record<string, unknown> = {
+        verificationMethod: method,
+        name: String(fd.get("name") ?? ""),
+        company: String(fd.get("company") ?? ""),
+        role: String(fd.get("role") ?? ""),
+        schools: String(fd.get("schools") ?? ""),
+        pastEmployers: String(fd.get("pastEmployers") ?? ""),
+        monthlyLimit: Number(fd.get("limit") ?? 2),
+        phone: String(fd.get("phone") ?? ""),
+      };
+      if (method === "work_email") {
+        payload["email"] = email;
+      } else {
+        payload["linkedinUrl"] = linkedinUrl;
+      }
+
       const res = await fetch(API.referrers, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: String(fd.get("name") ?? ""),
-          email,
-          company: String(fd.get("company") ?? ""),
-          role: String(fd.get("role") ?? ""),
-          schools: String(fd.get("schools") ?? ""),
-          pastEmployers: String(fd.get("pastEmployers") ?? ""),
-          monthlyLimit: Number(fd.get("limit") ?? 2),
-          phone: String(fd.get("phone") ?? ""),
-        }),
+        body: JSON.stringify(payload),
       });
       const data = (await res.json()) as {
         ok?: boolean;
+        verified?: boolean;
+        verificationMethod?: VerificationMethod;
         error?: string;
         referrerId?: string;
         verificationToken?: string;
@@ -92,6 +141,17 @@ function Refer() {
         setFormError(data.error ?? "Could not start verification. Please check your details.");
         return;
       }
+
+      if (data.verified || data.verificationMethod === "linkedin") {
+        setVerifiedCompany({
+          company: data.company ?? String(fd.get("company") ?? ""),
+          domain: data.companyDomain ?? "",
+          method: "linkedin",
+        });
+        setPending(null);
+        return;
+      }
+
       setPending({
         referrerId: data.referrerId,
         ...(data.verificationToken ? { verificationToken: data.verificationToken } : {}),
@@ -135,6 +195,7 @@ function Refer() {
       setVerifiedCompany({
         company: data.company ?? pending.company,
         domain: data.companyDomain ?? pending.companyDomain,
+        method: "work_email",
       });
       setPending(null);
       setCodeInput("");
@@ -186,10 +247,17 @@ function Refer() {
           {verifiedCompany ? (
             <div className="py-8 text-center">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
-                <BadgeCheck className="h-4 w-4" /> Verified at {verifiedCompany.company} (@
-                {verifiedCompany.domain})
+                <BadgeCheck className="h-4 w-4" />{" "}
+                {verifiedCompany.method === "linkedin"
+                  ? `LinkedIn-verified at ${verifiedCompany.company}`
+                  : `Domain-verified at ${verifiedCompany.company} (@${verifiedCompany.domain})`}
               </span>
               <p className="mt-4 font-display text-3xl">You're in! 🎉</p>
+              {verifiedCompany.method === "work_email" && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Your work email has been permanently deleted — only your company domain is kept.
+                </p>
+              )}
               <p className="mt-3 text-sm text-muted-foreground">
                 One last step so iMessage lets Vouch text you referral requests: tap below to send
                 START to {SITE.linqNumberDisplay}.
@@ -258,36 +326,115 @@ function Refer() {
             </form>
           ) : (
             <form onSubmit={(e) => void handleRegister(e)} className="space-y-4">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Choose how to verify
+                </p>
+                <div
+                  role="tablist"
+                  aria-label="Verification method"
+                  className="mt-2 grid grid-cols-2 gap-2 rounded-2xl bg-secondary p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={method === "work_email"}
+                    onClick={() => {
+                      setMethod("work_email");
+                      setLinkedinError("");
+                      setFormError("");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                      method === "work_email"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Mail className="h-3.5 w-3.5" aria-hidden /> Work email
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={method === "linkedin"}
+                    onClick={() => {
+                      setMethod("linkedin");
+                      setEmailError("");
+                      setFormError("");
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                      method === "linkedin"
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Linkedin className="h-3.5 w-3.5" aria-hidden /> LinkedIn (no work email)
+                  </button>
+                </div>
+              </div>
+
               <label className="block text-sm font-medium">
                 Your name
                 <input name="name" required className={`${field} mt-1`} />
               </label>
-              <label className="block text-sm font-medium">
-                Work email
-                <input
-                  name="email"
-                  required
-                  type="email"
-                  placeholder="you@company.com"
-                  aria-invalid={!!emailError}
-                  className={`${field} mt-1`}
-                />
-                <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
-                  <span className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Lock className="h-3.5 w-3.5" aria-hidden /> How we use your work email
+
+              {method === "work_email" ? (
+                <label className="block text-sm font-medium">
+                  Work email
+                  <input
+                    ref={emailInputRef}
+                    name="email"
+                    required
+                    type="email"
+                    placeholder="you@company.com"
+                    aria-invalid={!!emailError}
+                    className={`${field} mt-1`}
+                  />
+                  <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
+                    <span className="flex items-center gap-1.5 font-medium text-foreground">
+                      <Lock className="h-3.5 w-3.5" aria-hidden /> Zero-retention work email check
+                    </span>
+                    <span className="mt-1 block">
+                      Used once to send a 6-digit code, then permanently deleted — we never store
+                      your work email or email your work inbox again. All requests go to your
+                      personal phone, candidates stay anonymous until you say YES, and you can text
+                      DELETE anytime. Prefer not to use work email? Switch to LinkedIn above.
+                    </span>
                   </span>
-                  <span className="mt-1 block">
-                    Only to send one 6-digit code that confirms you work there. Requests come by
-                    text to your phone, never to your work inbox. Candidates never see it, and we
-                    never contact your employer or IT team.
+                  {emailError && (
+                    <span role="alert" className="mt-1 block text-xs font-medium text-destructive">
+                      {emailError}
+                    </span>
+                  )}
+                </label>
+              ) : (
+                <label className="block text-sm font-medium">
+                  LinkedIn profile URL
+                  <input
+                    ref={linkedinInputRef}
+                    name="linkedinUrl"
+                    required
+                    type="url"
+                    placeholder="https://linkedin.com/in/your-name"
+                    aria-invalid={!!linkedinError}
+                    className={`${field} mt-1`}
+                  />
+                  <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
+                    <span className="flex items-center gap-1.5 font-medium text-foreground">
+                      <Lock className="h-3.5 w-3.5" aria-hidden /> No work email required
+                    </span>
+                    <span className="mt-1 block">
+                      Great if your company IT blocks external emails or you prefer keeping your
+                      work inbox separate. Candidates never see your profile or contact details
+                      until you reply YES, and you can text DELETE anytime.
+                    </span>
                   </span>
-                </span>
-                {emailError && (
-                  <span role="alert" className="mt-1 block text-xs font-medium text-destructive">
-                    {emailError}
-                  </span>
-                )}
-              </label>
+                  {linkedinError && (
+                    <span role="alert" className="mt-1 block text-xs font-medium text-destructive">
+                      {linkedinError}
+                    </span>
+                  )}
+                </label>
+              )}
               <label className="block text-sm font-medium">
                 Company
                 <input name="company" required className={`${field} mt-1`} />
@@ -334,7 +481,11 @@ function Refer() {
                 disabled={submitting}
                 className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50"
               >
-                {submitting ? "Starting verification…" : "Verify my work email"}
+                {submitting
+                  ? "Starting verification…"
+                  : method === "linkedin"
+                    ? "Join with LinkedIn"
+                    : "Verify my work email"}
               </button>
             </form>
           )}

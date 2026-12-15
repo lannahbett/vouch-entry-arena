@@ -4,11 +4,15 @@ import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engin
 import {
   createReferralRequest,
   getStalePendingReferrals,
+  getVerifiedReferrerByPhone,
   registerReferrer,
   verifyReferrerWorkEmail,
 } from "@/lib/vouch-store";
+import { handleCompaniesGet } from "@/routes/api/companies";
 import { handleFeedbackGet, handleFeedbackPost } from "@/routes/api/feedback";
 import { handleMetricsGet } from "@/routes/api/metrics";
+import { handleReferrersPost } from "@/routes/api/referrers";
+import { handleReferrerVerifyPost } from "@/routes/api/referrers/verify";
 import { handleLinqWebhookPost } from "@/routes/api/webhooks/linq";
 
 const TEST_WHSEC = "whsec_dm91Y2gtdGVzdC13ZWJob29rLXNlY3JldC0zMmJ5dGU=";
@@ -258,5 +262,180 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
 
     expect(getStalePendingReferrals(BASE_NOW_MS + 47 * 60 * 60 * 1000).length).toBe(0);
     expect(getStalePendingReferrals(BASE_NOW_MS + 48 * 60 * 60 * 1000 + 1000).length).toBe(1);
+  });
+
+  it("enforces zero-retention work email: raw email is never stored in signed token or verified referrer record", async () => {
+    const regRes = await handleReferrersPost(
+      new Request("http://localhost/api/referrers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          verificationMethod: "work_email",
+          name: "Lannara",
+          email: "lannara.secret@eaton.com",
+          company: "Eaton",
+          schools: "ELTE",
+          phone: "+36705411424",
+        }),
+      }),
+      { nowMs: BASE_NOW_MS },
+    );
+    expect(regRes.status).toBe(201);
+    const regBody = (await regRes.json()) as {
+      ok: boolean;
+      referrerId: string;
+      verificationToken: string;
+      verificationCode: string;
+      zeroRetentionEmail: boolean;
+    };
+    expect(regBody.zeroRetentionEmail).toBe(true);
+    // Decoded verificationToken payload must not contain the raw corporate email
+    const payloadB64 = regBody.verificationToken.split(".")[0] ?? "";
+    const decodedToken = atob(payloadB64.replace(/-/g, "+").replace(/_/g, "/"));
+    expect(decodedToken).not.toContain("lannara.secret@eaton.com");
+    expect(decodedToken).toContain("eaton.com");
+    expect(decodedToken).toContain("eh_");
+
+    const verifyRes = await handleReferrerVerifyPost(
+      new Request("http://localhost/api/referrers/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          referrerId: regBody.referrerId,
+          code: regBody.verificationCode,
+          verificationToken: regBody.verificationToken,
+        }),
+      }),
+      BASE_NOW_MS + 1000,
+    );
+    expect(verifyRes.status).toBe(200);
+    const verifyBody = (await verifyRes.json()) as { emailDeleted: boolean; verified: boolean };
+    expect(verifyBody.verified).toBe(true);
+    expect(verifyBody.emailDeleted).toBe(true);
+
+    const stored = getVerifiedReferrerByPhone("+36705411424");
+    expect(stored).toBeDefined();
+    expect(stored?.email).toBeUndefined();
+    expect(stored?.emailHash).toMatch(/^eh_[0-9a-f]{24}$/);
+    expect(stored?.companyDomain).toBe("eaton.com");
+  });
+
+  it("allows LinkedIn referrer sign-up without work email, publishes to /api/companies, and matches seekers", async () => {
+    // Invalid LinkedIn URL rejected
+    const badRes = await handleReferrersPost(
+      new Request("http://localhost/api/referrers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          verificationMethod: "linkedin",
+          name: "Tariq",
+          linkedinUrl: "https://example.com/tariq",
+          company: "BT",
+          schools: "FAST NUCES",
+          phone: "+447700900123",
+        }),
+      }),
+    );
+    expect(badRes.status).toBe(400);
+
+    // Valid LinkedIn profile URL verifies immediately with no work email
+    const okRes = await handleReferrersPost(
+      new Request("http://localhost/api/referrers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          verificationMethod: "linkedin",
+          name: "Tariq",
+          linkedinUrl: "linkedin.com/in/tariq-bt/?trk=public",
+          company: "BT",
+          role: "Network Engineering",
+          schools: "FAST NUCES",
+          phone: "+447700900123",
+        }),
+      }),
+    );
+    expect(okRes.status).toBe(201);
+    const body = (await okRes.json()) as {
+      verified: boolean;
+      verificationMethod: string;
+      linkedinUrl: string;
+    };
+    expect(body.verified).toBe(true);
+    expect(body.verificationMethod).toBe("linkedin");
+    expect(body.linkedinUrl).toBe("https://www.linkedin.com/in/tariq-bt");
+
+    // Appears in GET /api/companies as live connector with "LinkedIn verified"
+    const coBody = (await (await handleCompaniesGet()).json()) as {
+      source: string;
+      companies: { name: string; city: string; verifiedReferrers: number }[];
+    };
+    expect(coBody.source).toBe("live");
+    expect(coBody.companies[0]).toMatchObject({
+      name: "BT",
+      city: "LinkedIn verified",
+      verifiedReferrers: 1,
+    });
+
+    // Seeker sharing FAST NUCES matches Tariq at BT!
+    const sid = "li-seeker";
+    processBrainMessage({ sessionId: sid, message: "START" });
+    processBrainMessage({
+      sessionId: sid,
+      message: "I'm Ali, studied at FAST NUCES and worked at Systems Limited",
+    });
+    const jobRes = processBrainMessage({
+      sessionId: sid,
+      message: "I want a referral for a Frontend Engineer role at BT",
+    });
+    expect(jobRes.stage).toBe("awaiting_ask");
+    expect(jobRes.replies[0]).toContain("Frontend Engineer at BT.");
+    expect(jobRes.replies[1]).toContain("verified BT employee who also studied at FAST NUCES");
+  });
+
+  it("permanently erases verified referrer data on DELETE and clarifies non-matching company copy", () => {
+    const reg = registerReferrer(
+      {
+        verificationMethod: "linkedin",
+        name: "Maya",
+        linkedinUrl: "https://www.linkedin.com/in/maya-eaton",
+        company: "Eaton",
+        schools: "BME",
+        phone: "+36301119999",
+      },
+      BASE_NOW_MS,
+    );
+    if (!reg.ok) throw new Error("register failed");
+    expect(getVerifiedReferrerByPhone("+36301119999")).toBeDefined();
+
+    // DELETE wipes referrer registration permanently
+    const delRes = processBrainMessage({
+      sessionId: "linq:maya",
+      seekerPhone: "+36301119999",
+      channel: "linq",
+      message: "DELETE",
+    });
+    expect(delRes.replies[0]).toContain("permanently deleted");
+    expect(getVerifiedReferrerByPhone("+36301119999")).toBeUndefined();
+
+    // Subsequent START no longer greets as verified insider
+    const afterDel = processBrainMessage({
+      sessionId: "linq:maya",
+      seekerPhone: "+36301119999",
+      channel: "linq",
+      message: "START",
+    });
+    expect(afterDel.stage).toBe("onboarding");
+    expect(afterDel.replies[0]).toContain("what's your name");
+
+    // Natural sentence job parsing + clearer non-match copy
+    processBrainMessage({ sessionId: "clean-title", message: "START" });
+    processBrainMessage({ sessionId: "clean-title", message: "Ali, FAST NUCES, Systems Limited" });
+    const stripeRes = processBrainMessage({
+      sessionId: "clean-title",
+      message: "I want a referral for a Frontend Engineer role at Stripe",
+    });
+    expect(stripeRes.replies[0]).toContain("Frontend Engineer at Stripe.");
+    expect(stripeRes.replies[0]).not.toContain("I want a referral for");
+    expect(stripeRes.replies[0]).toContain("who shares your school or past employer yet");
   });
 });

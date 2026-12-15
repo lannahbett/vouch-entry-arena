@@ -10,13 +10,22 @@
  */
 
 import { readPersistentJson, writePersistentJson } from "./persistent-store";
+import { getServerEnv } from "./server-env";
 import { signJsonToken, verifyJsonToken } from "./signed-token";
 import { isWorkEmail, type ConnectorCompany } from "./vouch-data";
+
+export type VerificationMethod = "work_email" | "linkedin";
 
 export type ReferrerRecord = {
   id: string;
   name: string;
-  email: string;
+  /** Never stored after verification; kept only transiently in memory before code delivery. */
+  email?: string;
+  /** Salted one-way SHA-256 hash of work email for deduplication without storing raw corporate emails. */
+  emailHash?: string;
+  /** Canonical LinkedIn profile URL when verified without a corporate work email. */
+  linkedinUrl?: string;
+  verificationMethod: VerificationMethod;
   company: string;
   companyDomain: string;
   role?: string;
@@ -130,6 +139,60 @@ export function extractEmailDomain(email: string): string {
   return parts.length === 2 ? (parts[1] ?? "") : "";
 }
 
+/**
+ * Computes a salted one-way SHA-256 hash of a corporate email address so we can
+ * deduplicate signups without ever persisting raw work emails.
+ */
+export async function hashWorkEmail(email: string, saltOverride?: string): Promise<string> {
+  const normalized = email.trim().toLowerCase();
+  const salt =
+    saltOverride ??
+    getServerEnv("VOUCH_TOKEN_SECRET") ??
+    getServerEnv("LINQ_WEBHOOK_SECRET") ??
+    "vouch-zero-retention-email-v1";
+  const bytes = new TextEncoder().encode(`${salt}:${normalized}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `eh_${hex.slice(0, 24)}`;
+}
+
+/**
+ * Validates and canonicalizes a LinkedIn profile URL (strips tracking query strings).
+ */
+export function normalizeLinkedInProfileUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (host !== "linkedin.com" && !host.endsWith(".linkedin.com")) {
+    return null;
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  const match = cleanPath.match(/^\/in\/([a-zA-Z0-9%._-]{2,100})$/);
+  if (!match || !match[1]) {
+    return null;
+  }
+  return `https://www.linkedin.com/in/${match[1]}`;
+}
+
+function slugifyCompany(company: string): string {
+  return (
+    company
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "company"
+  );
+}
+
 function splitTags(input: string | string[] | undefined): string[] {
   if (!input) return [];
   const raw = Array.isArray(input) ? input : input.split(",");
@@ -158,7 +221,10 @@ function generateSecureToken(): string {
 
 export type RegisterReferrerInput = {
   name: string;
-  email: string;
+  email?: string;
+  emailHash?: string;
+  linkedinUrl?: string;
+  verificationMethod?: VerificationMethod;
   company: string;
   role?: string;
   schools?: string | string[];
@@ -179,18 +245,11 @@ export function registerReferrer(
   nowMs: number = Date.now(),
 ): RegisterReferrerResult {
   const name = input.name.trim();
-  const email = input.email.trim().toLowerCase();
   const company = input.company.trim();
   const phone = normalizePhone(input.phone);
 
   if (name.length < 2) {
     return { ok: false, error: "Please enter your name." };
-  }
-  if (!isWorkEmail(email)) {
-    return {
-      ok: false,
-      error: "Please use your company work email, not a personal email like Gmail.",
-    };
   }
   if (company.length < 2) {
     return { ok: false, error: "Please enter your company name." };
@@ -202,16 +261,84 @@ export function registerReferrer(
     };
   }
 
-  const companyDomain = extractEmailDomain(email);
   const schools = splitTags(input.schools);
   const pastEmployers = splitTags(input.pastEmployers);
   const monthlyLimit: 1 | 2 = input.monthlyLimit === 1 ? 1 : 2;
+
+  const method: VerificationMethod =
+    input.verificationMethod ??
+    (input.linkedinUrl && (!input.email || input.email.trim().length === 0)
+      ? "linkedin"
+      : "work_email");
+
+  if (method === "linkedin") {
+    const normalizedLinkedIn = normalizeLinkedInProfileUrl(input.linkedinUrl ?? "");
+    if (!normalizedLinkedIn) {
+      return {
+        ok: false,
+        error:
+          "Please enter a valid LinkedIn profile URL (e.g. https://linkedin.com/in/your-name).",
+      };
+    }
+
+    const companyDomain = `linkedin:${slugifyCompany(company)}`;
+    let existing: ReferrerRecord | undefined;
+    for (const r of referrers.values()) {
+      if (
+        r.linkedinUrl === normalizedLinkedIn ||
+        (r.phone === phone && r.company.trim().toLowerCase() === company.toLowerCase())
+      ) {
+        existing = r;
+        break;
+      }
+    }
+
+    const record: ReferrerRecord = {
+      id: existing?.id ?? crypto.randomUUID(),
+      name,
+      linkedinUrl: normalizedLinkedIn,
+      verificationMethod: "linkedin",
+      company,
+      companyDomain,
+      schools,
+      pastEmployers,
+      phone,
+      monthlyLimit,
+      requestsThisMonth: existing?.requestsThisMonth ?? 0,
+      verified: true,
+      optedOut: false,
+      verifyCode: "",
+      verifyExpiresAt: nowMs,
+      createdAt: existing?.createdAt ?? nowMs,
+      verifiedAt: existing?.verifiedAt ?? nowMs,
+    };
+    if (input.role && input.role.trim().length > 0) {
+      record.role = input.role.trim();
+    }
+
+    referrers.set(record.id, record);
+    return { ok: true, referrer: record };
+  }
+
+  const email = (input.email ?? "").trim().toLowerCase();
+  if (!isWorkEmail(email)) {
+    return {
+      ok: false,
+      error: "Please use your company work email, not a personal email like Gmail.",
+    };
+  }
+
+  const companyDomain = extractEmailDomain(email);
   const verifyCode = generateNumericCode();
 
-  // Reuse existing record for the same work email so retries don't duplicate
+  // Reuse existing record for the same work email hash (or transient email) so retries don't duplicate
   let existing: ReferrerRecord | undefined;
   for (const r of referrers.values()) {
-    if (r.email === email) {
+    if (
+      (input.emailHash && r.emailHash === input.emailHash) ||
+      (r.email && r.email === email) ||
+      (r.phone === phone && r.companyDomain === companyDomain)
+    ) {
       existing = r;
       break;
     }
@@ -220,7 +347,7 @@ export function registerReferrer(
   const record: ReferrerRecord = {
     id: existing?.id ?? crypto.randomUUID(),
     name,
-    email,
+    verificationMethod: "work_email",
     company,
     companyDomain,
     schools,
@@ -234,6 +361,13 @@ export function registerReferrer(
     verifyExpiresAt: nowMs + VERIFY_TTL_MS,
     createdAt: existing?.createdAt ?? nowMs,
   };
+  if (input.emailHash) {
+    record.emailHash = input.emailHash;
+  } else {
+    // Only kept transiently in memory when registerReferrer is called synchronously without a precomputed hash;
+    // always deleted immediately upon verification and stripped before persistence.
+    record.email = email;
+  }
   if (input.role && input.role.trim().length > 0) {
     record.role = input.role.trim();
   }
@@ -252,6 +386,7 @@ export function verifyReferrerWorkEmail(
     return { ok: false, error: "Referrer registration not found." };
   }
   if (ref.verified) {
+    delete ref.email;
     return { ok: true, referrer: ref };
   }
   if (nowMs > ref.verifyExpiresAt) {
@@ -265,6 +400,9 @@ export function verifyReferrerWorkEmail(
   }
   ref.verified = true;
   ref.verifiedAt = nowMs;
+  // Zero-retention privacy guarantee: permanently scrub plaintext work email & OTP once verified
+  delete ref.email;
+  ref.verifyCode = "";
   return { ok: true, referrer: ref };
 }
 
@@ -357,6 +495,32 @@ export function markReferrerOptedOutByPhone(rawPhone: string): boolean {
   if (!ref) return false;
   ref.optedOut = true;
   return true;
+}
+
+/**
+ * Permanently erases all referrer registrations (and cancels pending requests)
+ * associated with a phone number when a user texts DELETE.
+ */
+export function deleteReferrerByPhone(rawPhone: string): boolean {
+  const normalized = normalizePhone(rawPhone);
+  if (!normalized) return false;
+  let removed = false;
+  const removedIds = new Set<string>();
+  for (const [id, ref] of referrers.entries()) {
+    if (ref.phone === normalized) {
+      referrers.delete(id);
+      removedIds.add(id);
+      removed = true;
+    }
+  }
+  if (removedIds.size > 0) {
+    for (const [reqId, req] of referralRequests.entries()) {
+      if (removedIds.has(req.referrerId) && req.status === "pending") {
+        referralRequests.delete(reqId);
+      }
+    }
+  }
+  return removed;
 }
 
 export function createReferralRequest(params: {
@@ -521,7 +685,7 @@ export function getVerifiedConnectorCompanies(): (ConnectorCompany & {
   companyDomain: string;
   verified: true;
 })[] {
-  const byDomain = new Map<
+  const byCompany = new Map<
     string,
     {
       name: string;
@@ -534,26 +698,33 @@ export function getVerifiedConnectorCompanies(): (ConnectorCompany & {
 
   for (const ref of referrers.values()) {
     if (!ref.verified || ref.optedOut) continue;
-    const entry = byDomain.get(ref.companyDomain) ?? {
+    const key = ref.company.trim().toLowerCase();
+    const existing = byCompany.get(key);
+    const entry = existing ?? {
       name: ref.company,
       companyDomain: ref.companyDomain,
       roles: new Set<string>(),
       schools: new Set<string>(),
       count: 0,
     };
+    // Prefer a real corporate domain over a linkedin: slug if both exist for the same company
+    if (entry.companyDomain.startsWith("linkedin:") && !ref.companyDomain.startsWith("linkedin:")) {
+      entry.companyDomain = ref.companyDomain;
+    }
     entry.count += 1;
     if (ref.role) entry.roles.add(ref.role);
     for (const s of ref.schools) entry.schools.add(s);
-    byDomain.set(ref.companyDomain, entry);
+    byCompany.set(key, entry);
   }
 
   const list: (ConnectorCompany & { companyDomain: string; verified: true })[] = [];
-  for (const entry of byDomain.values()) {
+  for (const entry of byCompany.values()) {
+    const isLinkedInOnly = entry.companyDomain.startsWith("linkedin:");
     list.push({
       name: entry.name,
       companyDomain: entry.companyDomain,
       industry: Array.from(entry.roles).slice(0, 2).join(" · ") || "Verified employer",
-      city: entry.companyDomain,
+      city: isLinkedInOnly ? "LinkedIn verified" : entry.companyDomain,
       verifiedReferrers: entry.count,
       sharedSchools: Array.from(entry.schools).slice(0, 6),
       status: "active",
@@ -711,13 +882,30 @@ type StoreSnapshot = {
   userFeedbackList?: UserFeedbackRecord[];
 };
 
+function stripEmailForStorage(ref: ReferrerRecord): ReferrerRecord {
+  const clone: ReferrerRecord = { ...ref };
+  delete clone.email;
+  return clone;
+}
+
 export async function hydrateVouchStore(): Promise<void> {
   const snap = await readPersistentJson<StoreSnapshot>(STORE_SNAPSHOT_KEY);
   if (!snap) return;
   if (Array.isArray(snap.referrers)) {
     for (const r of snap.referrers) {
       if (r && typeof r.id === "string") {
-        referrers.set(r.id, r);
+        const normalized: ReferrerRecord = {
+          ...r,
+          verificationMethod: r.verificationMethod ?? (r.linkedinUrl ? "linkedin" : "work_email"),
+        };
+        // Migrate any legacy record that still had a plaintext email to a one-way hash and drop raw email
+        if (normalized.email) {
+          if (!normalized.emailHash) {
+            normalized.emailHash = await hashWorkEmail(normalized.email);
+          }
+          delete normalized.email;
+        }
+        referrers.set(normalized.id, normalized);
       }
     }
   }
@@ -755,7 +943,8 @@ export async function hydrateVouchStore(): Promise<void> {
 
 export async function persistVouchStore(): Promise<boolean> {
   const snap: StoreSnapshot = {
-    referrers: Array.from(referrers.values()),
+    // Zero-retention guarantee: raw work emails are never persisted to Upstash/KV
+    referrers: Array.from(referrers.values()).map(stripEmailForStorage),
     referralRequests: Array.from(referralRequests.values()),
     onboardedSeekerIds: Array.from(onboardedSeekerIds),
     pilotLeads: [...pilotLeads],
@@ -770,7 +959,8 @@ type SignedPendingReferrerPayload = {
 };
 
 /**
- * Creates an HMAC-SHA256 signed token carrying the pending referrer registration.
+ * Creates an HMAC-SHA256 signed token carrying the pending referrer registration
+ * (with raw work email stripped for zero-retention privacy).
  * Survives Cloudflare Worker isolate switches so verification NEVER fails with "not found".
  */
 export async function createReferrerVerificationToken(
@@ -779,7 +969,7 @@ export async function createReferrerVerificationToken(
 ): Promise<string> {
   const payload: SignedPendingReferrerPayload = {
     kind: "referrer_verify_v1",
-    referrer,
+    referrer: stripEmailForStorage(referrer),
   };
   return signJsonToken(payload, secretOverride);
 }

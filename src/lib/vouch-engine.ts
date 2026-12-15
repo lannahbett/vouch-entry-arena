@@ -22,11 +22,13 @@ import {
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
 import {
   createReferralRequest,
+  deleteReferrerByPhone,
   findPendingReferralForReferrerPhone,
   findVerifiedReferrerMatch,
   getReferrerByPhoneAnyStatus,
   getVerifiedConnectorCompanies,
   getVerifiedReferrerByPhone,
+  markReferrerOptedOutByPhone,
   recordPilotLead,
   recordSeekerOnboarded,
   recordUserFeedback,
@@ -320,8 +322,9 @@ function isSupportedJobUrl(raw: string): {
     return { validUrl: true, supported: true, blocked: true, host };
   }
 
-  // Match live verified connector company domains first
+  // Match live verified connector company domains first (skip synthetic linkedin: slugs)
   for (const liveCo of getVerifiedConnectorCompanies()) {
+    if (liveCo.companyDomain.startsWith("linkedin:")) continue;
     if (host === liveCo.companyDomain || host.endsWith(`.${liveCo.companyDomain}`)) {
       return {
         validUrl: true,
@@ -425,14 +428,22 @@ function extractFromPastedDescription(text: string): {
   const trimmed = text.trim();
   if (trimmed.length < 12) return null;
 
+  // Strip natural conversational lead-ins ("I want a referral for a Frontend Engineer role at Stripe")
+  const cleaned = trimmed
+    .replace(
+      /^(?:i\s+(?:want|would\s+like|need|'d\s+like)\s+(?:a\s+referral\s+for|to\s+apply\s+(?:for|to))\s+(?:a|an|the)?\s*|(?:looking|applying)\s+for\s+(?:a|an|the)?\s*)/i,
+      "",
+    )
+    .trim();
+
   // Check for "Role at Company" pattern
-  const atMatch = trimmed.match(
-    /^([A-Za-z][A-Za-z0-9 /&+-]{2,50})\s+at\s+([A-Za-z][A-Za-z0-9 &.-]{1,40})/i,
+  const atMatch = cleaned.match(
+    /^([A-Za-z][A-Za-z0-9 /&+-]{2,55}?)\s+(?:role\s+|position\s+|job\s+)?at\s+([A-Za-z][A-Za-z0-9 &.-]{1,40})/i,
   );
   if (atMatch && atMatch[1] && atMatch[2]) {
     return {
-      title: atMatch[1].trim(),
-      company: atMatch[2].replace(/[.,;:\-–—]+$/, "").trim(),
+      title: atMatch[1].replace(/\s+(?:role|position|job)$/i, "").trim(),
+      company: atMatch[2].replace(/[.,;:\-–—!?]+$/, "").trim(),
     };
   }
 
@@ -761,7 +772,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
+          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
         ];
       }
 
@@ -786,7 +797,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies.`,
+          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies.`,
         ];
       }
 
@@ -819,6 +830,9 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
     session.optedOut = true;
     delete session.awaitingFeedback;
+    if (req.seekerPhone) {
+      markReferrerOptedOutByPhone(req.seekerPhone);
+    }
     return finish([
       "Got it — you won't receive more texts from Vouch. Text START anytime if you'd like to come back.",
     ]);
@@ -841,8 +855,11 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.awaitingFeedback;
     delete session.activeRole;
     session.stage = "idle";
+    const deletedReferrer = req.seekerPhone ? deleteReferrerByPhone(req.seekerPhone) : false;
     return finish([
-      "Done. Your Vouch profile and conversation data have been deleted. Text START anytime if you want to begin again.",
+      deletedReferrer
+        ? "Done. Your Vouch profile, referrer registration, and conversation data have been permanently deleted. Text START anytime if you want to begin again."
+        : "Done. Your Vouch profile and conversation data have been deleted. Text START anytime if you want to begin again.",
     ]);
   }
 
@@ -899,7 +916,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       ]);
     }
     return finish([
-      `Awesome — we'd love to have you as a Vouch insider! Verify your company email at ${PUBLIC_ORIGIN}/refer (takes 30 seconds). Once verified, text START here and we'll only text you when a candidate matches your background. (Text SEEK anytime if you're looking for a job yourself.)`,
+      `Awesome — we'd love to have you as a Vouch insider! Sign up with your work email (deleted right after 1 code) or LinkedIn profile at ${PUBLIC_ORIGIN}/refer (takes 30 seconds). Once verified, text START here and we'll only text you when a candidate matches your background. (Text SEEK anytime if you're looking for a job yourself.)`,
     ]);
   }
 

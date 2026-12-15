@@ -2,10 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getServerEnv } from "@/lib/server-env";
 import {
   createReferrerVerificationToken,
+  hashWorkEmail,
   hydrateVouchStore,
   persistVouchStore,
   registerReferrer,
   type RegisterReferrerInput,
+  type VerificationMethod,
 } from "@/lib/vouch-store";
 
 type EmailSendResult = {
@@ -25,7 +27,7 @@ async function trySendVerificationEmail(params: {
 }): Promise<EmailSendResult> {
   const doFetch = params.fetchImpl ?? fetch;
   const subject = `Your Vouch verification code: ${params.code}`;
-  const textBody = `Hi ${params.name},\n\nEnter this 6-digit code to verify your ${params.company} work email on Vouch:\n\n${params.code}\n\nThis code expires in 15 minutes.\n\n— Vouch`;
+  const textBody = `Hi ${params.name},\n\nEnter this 6-digit code to verify your ${params.company} work email on Vouch:\n\n${params.code}\n\nThis code expires in 15 minutes.\n\nPrivacy note: We do not store your work email address. Once you verify, only your company domain and a one-way hash are kept — all referral requests go to your personal phone by text, never to your work inbox.\n\n— Vouch`;
 
   // 1. Prefer Brevo HTTP API when BREVO_API_KEY is configured (works to any corporate inbox without a custom domain)
   if (params.brevoApiKey) {
@@ -111,12 +113,31 @@ export async function handleReferrersPost(
   await hydrateVouchStore();
 
   const raw = body as Record<string, unknown>;
+  const rawEmail = typeof raw["email"] === "string" ? raw["email"].trim().toLowerCase() : "";
+  const rawLinkedIn = typeof raw["linkedinUrl"] === "string" ? raw["linkedinUrl"].trim() : "";
+  const explicitMethod: VerificationMethod | undefined =
+    raw["verificationMethod"] === "linkedin"
+      ? "linkedin"
+      : raw["verificationMethod"] === "work_email"
+        ? "work_email"
+        : undefined;
+  const method: VerificationMethod =
+    explicitMethod ?? (rawLinkedIn && !rawEmail ? "linkedin" : "work_email");
+
   const input: RegisterReferrerInput = {
     name: typeof raw["name"] === "string" ? raw["name"] : "",
-    email: typeof raw["email"] === "string" ? raw["email"] : "",
     company: typeof raw["company"] === "string" ? raw["company"] : "",
     phone: typeof raw["phone"] === "string" ? raw["phone"] : "",
+    verificationMethod: method,
   };
+  if (method === "linkedin") {
+    input.linkedinUrl = rawLinkedIn;
+  } else {
+    input.email = rawEmail;
+    if (rawEmail.includes("@")) {
+      input.emailHash = await hashWorkEmail(rawEmail);
+    }
+  }
   if (typeof raw["role"] === "string") input.role = raw["role"];
   if (typeof raw["schools"] === "string" || Array.isArray(raw["schools"])) {
     input.schools = raw["schools"] as string | string[];
@@ -136,7 +157,29 @@ export async function handleReferrersPost(
     );
   }
 
-  // Persist to KV/Upstash/Supabase if configured + always issue a stateless HMAC-signed verificationToken
+  // LinkedIn sign-up: zero work email required, immediately active as LinkedIn-verified
+  if (result.referrer.verificationMethod === "linkedin") {
+    await persistVouchStore();
+    return Response.json(
+      {
+        ok: true,
+        verified: true,
+        status: "verified",
+        verificationMethod: "linkedin",
+        referrerId: result.referrer.id,
+        company: result.referrer.company,
+        companyDomain: result.referrer.companyDomain,
+        ...(result.referrer.linkedinUrl ? { linkedinUrl: result.referrer.linkedinUrl } : {}),
+        monthlyLimit: result.referrer.monthlyLimit,
+        emailSent: false,
+        zeroRetentionEmail: true,
+      },
+      { status: 201, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  // Work-email sign-up: persist zero-retention snapshot (emailHash only, never raw email)
+  // + issue stateless HMAC-signed verificationToken (also without raw email)
   await persistVouchStore();
   const verificationToken = await createReferrerVerificationToken(
     result.referrer,
@@ -147,7 +190,7 @@ export async function handleReferrersPost(
   const resendApiKey = deps?.resendApiKey ?? getServerEnv("RESEND_API_KEY");
   const fromEmail = deps?.fromEmail ?? getServerEnv("VOUCH_FROM_EMAIL");
   const emailResult = await trySendVerificationEmail({
-    toEmail: result.referrer.email,
+    toEmail: rawEmail,
     name: result.referrer.name,
     company: result.referrer.company,
     code: result.referrer.verifyCode,
@@ -160,6 +203,9 @@ export async function handleReferrersPost(
   return Response.json(
     {
       ok: true,
+      verified: false,
+      verificationMethod: "work_email",
+      zeroRetentionEmail: true,
       referrerId: result.referrer.id,
       verificationToken,
       company: result.referrer.company,
