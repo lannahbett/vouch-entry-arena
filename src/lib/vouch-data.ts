@@ -108,6 +108,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       "One number for every role: text SEEK to look for a job, REFER to help others, HIRE to join the $49 pilot, or switch anytime without losing your saved profile.",
       "Users can text FEEDBACK anytime (or submit via /api/feedback) to share product experience notes.",
       "The browser simulator includes one-tap SEEK, REFER, HIRE, and FEEDBACK role commands.",
+      "New FAQ page, plus a plain note on the referrer sign-up explaining exactly how a work email is used.",
+      "Eaton and BT appear on the Companies page as our first real referrers, and Try it and Become a referrer now come first in the menu.",
     ],
   },
   {
@@ -539,3 +541,95 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
 export function smsPilotHref(): string {
   return `sms:${SITE.linqNumber}?&body=${encodeURIComponent("PILOT")}`;
 }
+
+/**
+ * Companies where a real person has signed up as a referrer (not sample data).
+ * Shown first on /companies and the home page, tagged "Real referrer".
+ */
+/** `aliases` are other spellings the live list may use for the same company. */
+export type RealCompany = { name: string; industry: string; aliases?: string[] };
+
+export const REAL_COMPANIES: RealCompany[] = [
+  { name: "Eaton", industry: "Power management" },
+  { name: "BT", industry: "Telecommunications", aliases: ["British Telecommunications"] },
+];
+
+export type FaqItem = { q: string; a: string };
+export type FaqGroup = { id: "basics" | "referrers" | "seekers"; title: string; items: FaqItem[] };
+
+export const FAQ: FaqGroup[] = [
+  {
+    id: "basics",
+    title: "The basics",
+    items: [
+      {
+        q: "What is Vouch?",
+        a: "Vouch gets you a referral by text. You send a job link, and Vouch looks for a verified employee at that company who shares your school or a past employer. They reply YES, FLAG or NO.",
+      },
+      {
+        q: "Do I need to download an app or create an account?",
+        a: `No. Everything happens in your normal text messages. Text START to ${SITE.linqNumberDisplay} to begin.`,
+      },
+      {
+        q: "I don't have an iPhone or a US number. Can I still try it?",
+        a: "Yes. Open Try it in the menu to walk through the same conversation in your browser. It is a simulation, so nothing is sent to real people.",
+      },
+      {
+        q: "Is it really free?",
+        a: "Yes. Job seekers never pay for a referral and referrers are never paid by Vouch. Companies pay to join, starting with the $49 Founding Partner Pilot.",
+      },
+    ],
+  },
+  {
+    id: "referrers",
+    title: "For employees who refer",
+    items: [
+      {
+        q: "Why do you ask for my work email?",
+        a: "Only to confirm you really work at the company, so candidates can trust the referral. We send one 6-digit code and that is all. Referral requests come by text to your phone, never to your work inbox.",
+      },
+      {
+        q: "Will my employer or IT team be contacted?",
+        a: "No. Vouch never contacts your employer, your manager or your IT team. If you say YES, you submit the referral yourself through your company's own referral portal.",
+      },
+      {
+        q: "Who can see my work email?",
+        a: "Candidates never see it. They are only told that someone at your company agreed to refer them.",
+      },
+      {
+        q: "How many requests will I get?",
+        a: "At most 1 or 2 a month. You choose the limit when you sign up, and each request takes one reply: YES, FLAG or NO.",
+      },
+      {
+        q: "Do I keep my company's referral bonus?",
+        a: "That is between you and your employer. Vouch never pays for referrals and takes no share of any bonus your company offers.",
+      },
+      {
+        q: "How do I stop?",
+        a: "Text STOP at any time and Vouch stops texting you.",
+      },
+    ],
+  },
+  {
+    id: "seekers",
+    title: "For job seekers",
+    items: [
+      {
+        q: "What does the referrer see about me?",
+        a: "First only a short summary: your first name, what you share with them, and how you fit the job. Your contact details and CV are shared only after they reply YES.",
+      },
+      {
+        q: "What if nobody at that company is on Vouch yet?",
+        a: "We tell you straight away. Jobs at the companies on the Companies page have the best chance of a match.",
+      },
+      {
+        q: "Someone asked me to pay for a referral. What should I do?",
+        a: "Never pay. Text REPORT to Vouch and we flag the account for review.",
+      },
+      {
+        q: "How do I delete my data?",
+        a: "Text DELETE at any time and your profile and conversation are removed.",
+      },
+    ],
+  },
+];

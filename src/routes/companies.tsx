@@ -2,7 +2,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
-import { API, EMPLOYER_MODEL, SAMPLE_COMPANIES, type ConnectorCompany } from "@/lib/vouch-data";
+import {
+  API,
+  EMPLOYER_MODEL,
+  REAL_COMPANIES,
+  SAMPLE_COMPANIES,
+  type ConnectorCompany,
+} from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/companies")({
   head: () => ({
@@ -40,6 +46,14 @@ function Companies() {
   const { data } = useQuery({ queryKey: ["companies"], queryFn: fetchCompanies });
   const companies = data?.companies ?? SAMPLE_COMPANIES;
   const isLive = Boolean(data?.live);
+  // Real sign-ups that the live list doesn't already show.
+  const realCompanies = REAL_COMPANIES.filter(
+    (r) =>
+      !isLive ||
+      !companies.some((c) =>
+        [r.name, ...(r.aliases ?? [])].some((n) => n.toLowerCase() === c.name.toLowerCase()),
+      ),
+  );
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-14">
@@ -47,7 +61,28 @@ function Companies() {
         These companies have verified employees on Vouch. Send us a job from this list for the best
         chance of a match.
       </PageIntro>
-      <div className="mt-6">
+      {realCompanies.length > 0 && (
+        <section className="mt-8">
+          <h2 className="font-display text-2xl font-semibold">Real referrers on Vouch</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            A real employee at each of these companies has signed up to refer.
+          </p>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {realCompanies.map((c) => (
+              <article key={c.name} className="rounded-3xl border-2 border-primary/30 bg-card p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="font-display text-2xl font-semibold">{c.name}</h3>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground">
+                    <BadgeCheck className="h-3.5 w-3.5" /> Real referrer
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-muted-foreground">{c.industry}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+      <div className="mt-10">
         {isLive ? (
           <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
             <span className="h-1.5 w-1.5 rounded-full bg-primary" /> Live verified referrers

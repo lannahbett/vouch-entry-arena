@@ -10,5 +10,7 @@
 - [ ] v0.3 (needs backend): connect referrer sign-up + companies list to real verified referrers
 - [x] v0.3.1: pricing page, Why Vouch story page, guided tour
 - [x] v0.4 front-end: role hints on /try, draft v0.4 changelog
+- [x] v0.4: FAQ page, work-email privacy note, Eaton + BT as real referrers, menu reorder (Changelog moved to footer)
+- [ ] LinkedIn as an alternative to work-email verification (needs Kainat: must be checked on the backend)
 - [ ] v0.4 (Kainat): SEEK / REFER / HIRE role routing in texts
 - [ ] v0.4: real seeker profile save + CV upload

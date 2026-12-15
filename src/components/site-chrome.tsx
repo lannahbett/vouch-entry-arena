@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
 
 const NAV = [
-  { to: "/story", label: "Why Vouch" },
-  { to: "/companies", label: "Companies" },
-  { to: "/pricing", label: "Pricing" },
   { to: "/try", label: "Try it" },
-  { to: "/mirror", label: "Live mirror" },
   { to: "/refer", label: "Become a referrer" },
-  { to: "/changelog", label: "Changelog" },
+  { to: "/companies", label: "Companies" },
+  { to: "/story", label: "Why Vouch" },
+  { to: "/pricing", label: "Pricing" },
+  { to: "/faq", label: "FAQ" },
+  { to: "/mirror", label: "Live mirror" },
 ] as const;
 
 export function Logo() {
@@ -67,6 +67,10 @@ export function SiteFooter() {
         <div className="space-y-1">
           <p className="font-medium text-foreground">Something wrong?</p>
           <p>Text REPORT at any time, or <Link to="/profile" className="underline">delete your data</Link>.</p>
+          <p>
+            <Link to="/faq" className="underline">FAQ</Link> ·{" "}
+            <Link to="/changelog" className="underline">Changelog</Link>
+          </p>
           <p>Built for Merry Shipmas 2026 🎄</p>
         </div>
       </div>

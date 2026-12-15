@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { BadgeCheck, MessageCircle } from "lucide-react";
+import { BadgeCheck, Lock, MessageCircle } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { InsiderPreview } from "@/components/insider-preview";
 import { API, SITE, isWorkEmail, smsStartHref } from "@/lib/vouch-data";
 import { TrustPromises } from "@/components/trust-promises";
+import { Faq } from "@/components/faq";
 
 export const Route = createFileRoute("/refer")({
   head: () => ({
@@ -271,8 +272,15 @@ function Refer() {
                   aria-invalid={!!emailError}
                   className={`${field} mt-1`}
                 />
-                <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                  We only use your company domain to verify you work there.
+                <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
+                  <span className="flex items-center gap-1.5 font-medium text-foreground">
+                    <Lock className="h-3.5 w-3.5" aria-hidden /> How we use your work email
+                  </span>
+                  <span className="mt-1 block">
+                    Only to send one 6-digit code that confirms you work there. Requests come by
+                    text to your phone, never to your work inbox. Candidates never see it, and we
+                    never contact your employer or IT team.
+                  </span>
                 </span>
                 {emailError && (
                   <span role="alert" className="mt-1 block text-xs font-medium text-destructive">
@@ -334,6 +342,12 @@ function Refer() {
       </div>
       <section className="mx-auto max-w-6xl px-5 pb-16">
         <InsiderPreview />
+      </section>
+      <section className="mx-auto max-w-3xl px-5 pb-16">
+        <h2 className="font-display text-3xl font-semibold">Questions referrers ask</h2>
+        <div className="mt-6">
+          <Faq groups={["referrers"]} showTitles={false} />
+        </div>
       </section>
       <section className="mx-auto max-w-6xl px-5 pb-20">
         <h2 className="font-display text-3xl font-semibold">

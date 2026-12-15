@@ -4,3 +4,5 @@
 - Backend endpoints (`/api/health`, `/api/turns`, `/api/brain`) are owned by the backend teammate; front-end pages fetch them client-side and fall back to clearly labelled sample data; why: the site must work before the backend lands.
 - The Text START button number is `SITE.linqNumber` in `src/lib/vouch-data.ts`; why: single source for the Linq number.
 - Shared chrome (header/footer) is rendered in `src/routes/__root.tsx` from `src/components/site-chrome.tsx`.
+- Real (non-sample) companies live in `REAL_COMPANIES`, separate from `SAMPLE_COMPANIES`; why: the backend engine and its tests read `SAMPLE_COMPANIES`, so real names must not change matching.
+- FAQ content lives in `FAQ` in `src/lib/vouch-data.ts` and renders through `src/components/faq.tsx` (full list on `/faq`, single groups on home and `/refer`); why: one copy of each answer.

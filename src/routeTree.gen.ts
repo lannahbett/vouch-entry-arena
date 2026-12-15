@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as CompaniesRouteImport } from './routes/companies'
+import { Route as FaqRouteImport } from './routes/faq'
 import { Route as MirrorRouteImport } from './routes/mirror'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -43,6 +44,11 @@ const ChangelogRoute = ChangelogRouteImport.update({
 const CompaniesRoute = CompaniesRouteImport.update({
   id: '/companies',
   path: '/companies',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FaqRoute = FaqRouteImport.update({
+  id: '/faq',
+  path: '/faq',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MirrorRoute = MirrorRouteImport.update({
@@ -135,6 +141,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
+  '/faq': typeof FaqRoute
   '/mirror': typeof MirrorRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
@@ -157,6 +164,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
+  '/faq': typeof FaqRoute
   '/mirror': typeof MirrorRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
@@ -180,6 +188,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
+  '/faq': typeof FaqRoute
   '/mirror': typeof MirrorRoute
   '/pricing': typeof PricingRoute
   '/profile': typeof ProfileRoute
@@ -204,6 +213,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/companies'
+    | '/faq'
     | '/mirror'
     | '/pricing'
     | '/profile'
@@ -226,6 +236,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/companies'
+    | '/faq'
     | '/mirror'
     | '/pricing'
     | '/profile'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/'
     | '/changelog'
     | '/companies'
+    | '/faq'
     | '/mirror'
     | '/pricing'
     | '/profile'
@@ -271,6 +283,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ChangelogRoute: typeof ChangelogRoute
   CompaniesRoute: typeof CompaniesRoute
+  FaqRoute: typeof FaqRoute
   MirrorRoute: typeof MirrorRoute
   PricingRoute: typeof PricingRoute
   ProfileRoute: typeof ProfileRoute
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       path: '/companies'
       fullPath: '/companies'
       preLoaderRoute: typeof CompaniesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/faq': {
+      id: '/faq'
+      path: '/faq'
+      fullPath: '/faq'
+      preLoaderRoute: typeof FaqRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mirror': {
@@ -439,6 +459,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ChangelogRoute: ChangelogRoute,
   CompaniesRoute: CompaniesRoute,
+  FaqRoute: FaqRoute,
   MirrorRoute: MirrorRoute,
   PricingRoute: PricingRoute,
   ProfileRoute: ProfileRoute,

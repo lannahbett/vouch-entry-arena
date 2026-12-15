@@ -11,6 +11,7 @@
 - Redacted live mirror of the five latest turns (`GET /api/turns`, with sample fallback)
 - Referrer sign-up and optional seeker profile (previews)
 - Public changelog, updated daily
+- FAQ page answering the questions seekers and referrers ask most, including exactly how a work email is used
 
 ## Architecture
 ```text

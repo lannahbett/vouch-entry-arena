@@ -4,7 +4,15 @@ import { PhoneFrame, Bubble } from "@/components/phone-chat";
 import { ScanToText } from "@/components/scan-to-text";
 import { GuidedWalkthrough } from "@/components/guided-walkthrough";
 import { TrustPromises } from "@/components/trust-promises";
-import { SITE, smsStartHref, SAMPLE_COMPANIES, PROBLEM_STATS, type Turn } from "@/lib/vouch-data";
+import { Faq } from "@/components/faq";
+import {
+  SITE,
+  smsStartHref,
+  SAMPLE_COMPANIES,
+  REAL_COMPANIES,
+  PROBLEM_STATS,
+  type Turn,
+} from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -143,9 +151,35 @@ function Index() {
           <Link to="/companies" className="font-medium underline underline-offset-4">See all companies →</Link>
         </div>
         <div className="mt-8 flex flex-wrap gap-3">
+          {REAL_COMPANIES.map((c) => (
+            <span
+              key={c.name}
+              className="inline-flex items-center gap-2 rounded-full border-2 border-primary/30 bg-card px-5 py-2.5 font-display text-lg"
+            >
+              {c.name}
+              <span className="rounded-full bg-primary px-2 py-0.5 font-sans text-xs font-medium text-primary-foreground">
+                Real referrer
+              </span>
+            </span>
+          ))}
           {SAMPLE_COMPANIES.map((c) => (
             <span key={c.name} className="rounded-full border bg-card px-5 py-2.5 font-display text-lg">{c.name}</span>
           ))}
+        </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Companies without a tag are samples for the demo.
+        </p>
+      </section>
+
+      <section className="mx-auto max-w-3xl px-5 pb-16">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <h2 className="font-display text-3xl font-semibold md:text-4xl">Common questions</h2>
+          <Link to="/faq" className="font-medium underline underline-offset-4">
+            All questions →
+          </Link>
+        </div>
+        <div className="mt-6">
+          <Faq groups={["basics"]} showTitles={false} />
         </div>
       </section>
 
