@@ -64,7 +64,7 @@ function Index() {
               Try in your browser <span aria-hidden="true">→</span>
             </Link>
             <a href="#tour" className="inline-flex items-center px-2 py-4 text-base font-medium underline underline-offset-4 hover:text-primary">
-              New here? Take the guided tour ↓
+              Referring or hiring? Pick your path ↓
             </a>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
@@ -6,9 +6,15 @@ import { InsiderPreview } from "@/components/insider-preview";
 import { ScanToText } from "@/components/scan-to-text";
 import { FitReport } from "@/components/fit-report";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
-import { API, sampleFitTips, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
+import { VouchedCandidate } from "@/components/vouched-candidate";
+import { API, WALKTHROUGH, sampleFitTips, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/try")({
+  // Which visitor the page is showing; job seeker when absent.
+  validateSearch: (search: Record<string, unknown>): { role?: "insider" | "employer" } => {
+    const role = search["role"];
+    return role === "insider" || role === "employer" ? { role } : {};
+  },
   head: () => ({
     meta: [
       { title: "Try Vouch in your browser — Vouch" },
@@ -47,6 +53,7 @@ type BrainApiResult = {
 };
 
 function TryPage() {
+  const role = Route.useSearch().role ?? "seeker";
   const [turns, setTurns] = useState<Turn[]>([]);
   const [state, setState] = useState<SimState>({ stage: "idle" });
   const [brainStage, setBrainStage] = useState<string>("idle");
@@ -116,6 +123,46 @@ function TryPage() {
 
   return (
     <>
+      <nav aria-label="Choose who you are" className="mx-auto max-w-6xl px-5 pt-8">
+        <p className="text-sm font-medium text-muted-foreground">Which one are you?</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          {WALKTHROUGH.map((t) => (
+            <Link
+              key={t.id}
+              to="/try"
+              search={t.id === "seeker" ? {} : { role: t.id }}
+              aria-current={t.id === role ? "page" : undefined}
+              className={`rounded-full border-2 px-4 py-2.5 text-center text-sm font-semibold transition-colors ${t.id === role ? "border-primary bg-primary text-primary-foreground" : "border-primary/20 bg-card hover:bg-muted"}`}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </div>
+      </nav>
+      {role === "insider" && (
+        <section className="mx-auto max-w-6xl px-5 py-12">
+          <PageIntro eyebrow="For employees" title="See the text you'd get">
+            Sign-up takes a minute, with your work email or LinkedIn.
+          </PageIntro>
+          <Link to="/refer" className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">
+            Become a referrer →
+          </Link>
+          <InsiderPreview className="mt-12" />
+        </section>
+      )}
+      {role === "employer" && (
+        <section className="mx-auto max-w-6xl px-5 py-12">
+          <PageIntro eyebrow="For employers" title="See a candidate your team vouched for">
+            This is what reaches your hiring team once an employee says yes.
+          </PageIntro>
+          <VouchedCandidate className="mt-8 max-w-xl" />
+          <Link to="/employers" className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">
+            How it works for employers →
+          </Link>
+        </section>
+      )}
+      {role === "seeker" && (
+      <>
       <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
         <div>
           <PageIntro eyebrow="Simulator" title="Try the conversation">
@@ -234,6 +281,8 @@ function TryPage() {
         {showFitReport && <div className="mb-12"><FitReport /></div>}
         <InsiderPreview />
       </section>
+      </>
+      )}
     </>
   );
 }

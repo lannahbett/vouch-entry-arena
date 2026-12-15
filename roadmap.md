@@ -19,3 +19,4 @@
 - [x] v0.5 front-end: sample TIPS action, initial Connector badges, Pro purchase preview, release notes
 - [ ] v0.5 (Kainat): real full AI reports, PRO payment link + payment confirmation, TIPS entitlement for 5 jobs; front-end live checkout awaits this
 - [x] Clean-up: one plain companies list, repeated explanations removed site-wide
+- [x] Three roles visible: menu (Get a referral, Become a referrer, For employers), role picker on home and Try it, /employers page

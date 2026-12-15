@@ -106,6 +106,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Sample fit report on Pricing and Try it: three strengths, two improvement areas and one actionable CV suggestion.",
       "One-tap sample TIPS preview in the browser, with clearly labelled illustrative coaching and no real messages sent.",
       "Simpler Companies page: one list with one plain tag per company, and repeated explanations removed across the site.",
+      "Three clear paths for job seekers, employees and employers: in the menu, in a role picker on the home page and Try it, and on a new For employers page.",
       "Pro Fit Pack purchase preview explains the $5 one-time pack for five jobs; live checkout and full AI reports await backend integration. Referrals stay free.",
     ],
   },
@@ -459,14 +460,17 @@ export const BEFORE_AFTER = {
 export type WalkthroughTrack = {
   id: "seeker" | "insider" | "employer";
   label: string;
+  /** One line: what this visitor gets from Vouch. */
+  summary: string;
   steps: { title: string; body: string }[];
-  cta: { label: string; to: "/try" | "/refer" | "/pricing" };
+  cta: { label: string; to: "/try" | "/refer" | "/employers" };
 };
 
 export const WALKTHROUGH: WalkthroughTrack[] = [
   {
     id: "seeker",
     label: "I'm looking for a job",
+    summary: "Get referred by a verified employee who shares your school or past employer. Free.",
     steps: [
       {
         title: "Text START",
@@ -490,6 +494,7 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
   {
     id: "insider",
     label: "I work at a company",
+    summary: "Help people from your school or past employer get in, with one short reply.",
     steps: [
       {
         title: "Sign up with your work email or LinkedIn",
@@ -509,6 +514,7 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
   {
     id: "employer",
     label: "I'm hiring",
+    summary: "Receive candidates your own employees already vouch for.",
     steps: [
       {
         title: "Join the $49 pilot",
@@ -523,7 +529,7 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
         body: "Pre-screened people your own team vouched for, plus a weekly report.",
       },
     ],
-    cta: { label: "See pricing", to: "/pricing" },
+    cta: { label: "See how it works for employers", to: "/employers" },
   },
 ];
 
@@ -561,7 +567,7 @@ export const FAQ: FaqGroup[] = [
       },
       {
         q: "I don't have an iPhone or a US number. Can I still try it?",
-        a: "Yes. Open Try it in the menu to walk through the same conversation in your browser. It is a simulation, so nothing is sent to real people.",
+        a: "Yes. Open Get a referral in the menu to walk through the same conversation in your browser. It is a simulation, so nothing is sent to real people.",
       },
       {
         q: "How do I stop texts or delete my data?",
@@ -669,3 +675,13 @@ export function findRealCompany(company: string): RealCompany | undefined {
     [c.name, ...(c.aliases ?? [])].some((name) => name.toLowerCase() === wanted),
   );
 }
+
+/** Example of what a hiring team receives. Illustrative only, never a real person. */
+export const SAMPLE_VOUCHED_CANDIDATE = {
+  role: SAMPLE_FIT_REPORT.role,
+  score: SAMPLE_FIT_REPORT.score,
+  vouchedBy: "a verified Acme employee",
+  sharedBackground: "Both studied at LUMS",
+  strengths: SAMPLE_FIT_REPORT.strengths.map((s) => s.title),
+  privacy: "Contact details and CV stay private. You reach out through Vouch.",
+};
