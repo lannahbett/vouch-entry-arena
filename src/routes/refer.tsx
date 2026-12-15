@@ -4,7 +4,6 @@ import { BadgeCheck, Linkedin, Lock, Mail, MessageCircle } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { InsiderPreview } from "@/components/insider-preview";
 import { API, SITE, isWorkEmail, smsStartHref } from "@/lib/vouch-data";
-import { TrustPromises } from "@/components/trust-promises";
 import { Faq } from "@/components/faq";
 
 export const Route = createFileRoute("/refer")({
@@ -231,16 +230,9 @@ function Refer() {
               </div>
             ))}
           </dl>
-          <div className="mt-8 rounded-3xl bg-secondary p-5">
-            <p className="font-semibold">What it's like</p>
-            <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-              <li>• At most 2 requests a month</li>
-              <li>• Review each candidate by text, one-tap YES / FLAG / NO</li>
-              <li>• No spam, no cold messages, stop any time by texting STOP</li>
-            </ul>
-          </div>
           <p className="mt-8 text-sm text-muted-foreground">
-            Vouch never pays for referrals. Any referral bonus follows your employer's own policy.
+            At most 2 requests a month. No spam — text STOP any time. Vouch never pays for
+            referrals; any bonus follows your employer's own policy.
           </p>
         </div>
         <div className="rounded-3xl border bg-card p-6 shadow-soft md:p-8">
@@ -494,17 +486,11 @@ function Refer() {
       <section className="mx-auto max-w-6xl px-5 pb-16">
         <InsiderPreview />
       </section>
-      <section className="mx-auto max-w-3xl px-5 pb-16">
+      <section className="mx-auto max-w-3xl px-5 pb-20">
         <h2 className="font-display text-3xl font-semibold">Questions referrers ask</h2>
         <div className="mt-6">
           <Faq groups={["referrers"]} showTitles={false} />
         </div>
-      </section>
-      <section className="mx-auto max-w-6xl px-5 pb-20">
-        <h2 className="font-display text-3xl font-semibold">
-          Our promises to you and every candidate
-        </h2>
-        <TrustPromises className="mt-8" />
       </section>
     </>
   );

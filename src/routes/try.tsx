@@ -153,7 +153,7 @@ function TryPage() {
             <p className="mt-3 text-xs text-muted-foreground">No live command is sent and your conversation progress stays unchanged.</p>
           </div>
           <div className="mt-8 rounded-2xl border bg-card p-5">
-            <p className="text-xs font-medium uppercase tracking-wide text-accent">Live in v0.4</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-accent">More commands</p>
             <h2 className="mt-1 font-display text-lg font-semibold">One number, every role</h2>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               <li>

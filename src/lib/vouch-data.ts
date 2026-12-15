@@ -105,7 +105,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [
       "Sample fit report on Pricing and Try it: three strengths, two improvement areas and one actionable CV suggestion.",
       "One-tap sample TIPS preview in the browser, with clearly labelled illustrative coaching and no real messages sent.",
-      "Founding Connector recognition for our first real sign-ups at Eaton and BT, plus a sample insider badge preview.",
+      "Simpler Companies page: one list with one plain tag per company, and repeated explanations removed across the site.",
       "Pro Fit Pack purchase preview explains the $5 one-time pack for five jobs; live checkout and full AI reports await backend integration. Referrals stay free.",
     ],
   },
@@ -330,21 +330,6 @@ export const PROBLEM_STATS = [
   { value: "<5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
 ];
 
-export const EMPLOYER_MODEL = [
-  {
-    title: "Qualified pipeline fee",
-    body: "Employers pay a flat fee when a Vouch-referred candidate is hired — far below 15–25% agency rates.",
-  },
-  {
-    title: "Recruiter talent pool",
-    body: "Recruiters subscribe to pre-vetted candidates that insiders FLAG for other open roles.",
-  },
-  {
-    title: "Internal referral concierge",
-    body: "Companies license Vouch to make their own employee referral programme effortless.",
-  },
-];
-
 /** Sample of the text an insider receives (simulation, no real person). */
 export const SAMPLE_REFERRER_TEXT =
   "Vouch match 🤝\nA candidate who also studied at LUMS (ex-Careem) wants a referral for Product Designer at Acme.\n\nFit: 82% — Figma, UX research\nGap: B2B product experience\n\nTheir name, contact and CV stay private until you reply YES.\n\nReply YES to refer, FLAG to pass to your recruiter, NO to decline.";
@@ -441,32 +426,13 @@ export const PRICING: PriceTier[] = [
   },
 ];
 
-export const PRICING_FAQ = [
-  {
-    q: "Why are referrals free?",
-    a: "A referral only means something if nobody paid for it. Seekers never pay to be introduced, so every YES is genuine.",
-  },
-  {
-    q: "Do insiders get paid?",
-    a: "No. Vouch never pays referrers. Most company rules forbid outside payments for referrals, so we keep insiders clean.",
-  },
-  {
-    q: "Who pays, then?",
-    a: "Companies. They get warm, pre-screened candidates for a fraction of a 15–25% agency fee. The $49 pilot is the first step.",
-  },
-  {
-    q: "Does Pro help me get referred?",
-    a: "No. Pro is an AI coaching report. Matching and referral decisions are the same for everyone.",
-  },
-];
-
 export const STORY_STATS = [
   { value: "250+", label: "applications for a typical corporate job posting" },
   {
     value: "75–80%",
     label: "of resumes filtered out by applicant tracking systems before a person reads them",
   },
-  { value: "<2–5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
+  { value: "<5%", label: "of cold LinkedIn messages asking for a referral get a reply" },
   {
     value: "30–40%",
     label: "of hires come from referrals, though referrals are only about 7% of applicants",
@@ -526,8 +492,8 @@ export const WALKTHROUGH: WalkthroughTrack[] = [
     label: "I work at a company",
     steps: [
       {
-        title: "Sign up with your work email",
-        body: "We check your company domain so seekers know you're real.",
+        title: "Sign up with your work email or LinkedIn",
+        body: "We check where you work so seekers know you're real.",
       },
       {
         title: "Get at most 1–2 texts a month",
@@ -567,7 +533,7 @@ export function smsPilotHref(): string {
 
 /**
  * Companies where a real person has signed up as a referrer (not sample data).
- * Shown first on /companies and the home page, tagged "Real referrer".
+ * Shown first on /companies and the home page with a "verified referrer" tag.
  */
 /** `aliases` are other spellings the live list may use for the same company. */
 export type RealCompany = { name: string; industry: string; aliases?: string[] };
@@ -578,7 +544,7 @@ export const REAL_COMPANIES: RealCompany[] = [
 ];
 
 export type FaqItem = { q: string; a: string };
-export type FaqGroup = { id: "basics" | "referrers" | "seekers"; title: string; items: FaqItem[] };
+export type FaqGroup = { id: "basics" | "referrers" | "seekers" | "pricing"; title: string; items: FaqItem[] };
 
 export const FAQ: FaqGroup[] = [
   {
@@ -598,8 +564,8 @@ export const FAQ: FaqGroup[] = [
         a: "Yes. Open Try it in the menu to walk through the same conversation in your browser. It is a simulation, so nothing is sent to real people.",
       },
       {
-        q: "Is it really free?",
-        a: "Yes. Job seekers never pay for a referral and referrers are never paid by Vouch. Companies pay to join, starting with the $49 Founding Partner Pilot.",
+        q: "How do I stop texts or delete my data?",
+        a: "Text STOP to pause texts, or DELETE to permanently erase your profile, referrer registration and conversations.",
       },
     ],
   },
@@ -616,8 +582,8 @@ export const FAQ: FaqGroup[] = [
         a: "No. Vouch never contacts your employer, your manager or your IT team. If you say YES, you submit the referral yourself through your company's own referral portal.",
       },
       {
-        q: "Who can see my work email or LinkedIn profile?",
-        a: "Nobody. Your work email is deleted immediately after verification (only a one-way hash and company domain are kept). Candidates only see that a verified employee at your company agreed to refer them until you reply YES.",
+        q: "What do candidates see about me?",
+        a: "Only that a verified employee at your company can refer them. They never see your work email or LinkedIn profile.",
       },
       {
         q: "How many requests will I get?",
@@ -626,10 +592,6 @@ export const FAQ: FaqGroup[] = [
       {
         q: "Do I keep my company's referral bonus?",
         a: "That is between you and your employer. Vouch never pays for referrals and takes no share of any bonus your company offers.",
-      },
-      {
-        q: "How do I stop or delete my data?",
-        a: "Text STOP at any time to pause texts, or text DELETE to permanently erase your referrer registration and conversation data.",
       },
     ],
   },
@@ -649,9 +611,19 @@ export const FAQ: FaqGroup[] = [
         q: "Someone asked me to pay for a referral. What should I do?",
         a: "Never pay. Text REPORT to Vouch and we flag the account for review.",
       },
+    ],
+  },
+  {
+    id: "pricing",
+    title: "Pricing",
+    items: [
       {
-        q: "How do I delete my data?",
-        a: "Text DELETE at any time and your profile and conversation are removed.",
+        q: "Is it really free?",
+        a: "Yes. Job seekers never pay for a referral and referrers are never paid by Vouch — a referral only means something if nobody paid for it. Companies pay to join, starting with the $49 Founding Partner Pilot.",
+      },
+      {
+        q: "Does Pro help me get referred?",
+        a: "No. Pro is an AI coaching report. Matching and referral decisions are the same for everyone.",
       },
     ],
   },
@@ -690,8 +662,10 @@ export function sampleFitTips(): string {
   ].join("\n\n");
 }
 
-export function isFoundingConnector(company: string): boolean {
-  return REAL_COMPANIES.some((c) =>
-    [c.name, ...(c.aliases ?? [])].some((name) => name.toLowerCase() === company.trim().toLowerCase()),
+/** The real company a name refers to, matching its aliases too; undefined for anything else. */
+export function findRealCompany(company: string): RealCompany | undefined {
+  const wanted = company.trim().toLowerCase();
+  return REAL_COMPANIES.find((c) =>
+    [c.name, ...(c.aliases ?? [])].some((name) => name.toLowerCase() === wanted),
   );
 }

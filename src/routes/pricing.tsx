@@ -2,7 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { FitReportPreview } from "@/components/fit-report";
-import { PRICING, PRICING_FAQ, smsPilotHref } from "@/lib/vouch-data";
+import { Faq } from "@/components/faq";
+import { PRICING, smsPilotHref } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/pricing")({
   head: () => ({
@@ -24,7 +25,7 @@ function Pricing() {
   return (
     <div className="mx-auto max-w-6xl px-5 py-14">
       <PageIntro eyebrow="Pricing" title="Free for job seekers. Companies pay.">
-        Getting referred never costs you anything, and insiders are never paid. Companies pay for warm, pre-screened candidates.
+        Insiders are never paid either. Companies pay for candidates their own people vouch for.
       </PageIntro>
       <div className="mt-10 grid gap-5 md:grid-cols-3">
         {PRICING.map((t) => (
@@ -51,14 +52,10 @@ function Pricing() {
       <FitReportPreview />
       <section className="mt-16">
         <h2 className="font-display text-3xl font-semibold">Questions</h2>
-        <dl className="mt-6 grid gap-4 md:grid-cols-2">
-          {PRICING_FAQ.map((f) => (
-            <div key={f.q} className="rounded-3xl border bg-card p-6">
-              <dt className="font-semibold">{f.q}</dt>
-              <dd className="mt-2 text-sm text-muted-foreground">{f.a}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="mt-6 max-w-3xl">
+          <Faq groups={["pricing"]} showTitles={false} />
+        </div>
+        <Link to="/faq" className="mt-4 inline-block font-medium underline underline-offset-4">All questions →</Link>
       </section>
     </div>
   );

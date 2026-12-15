@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { MessageCircle, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { BadgeCheck, MessageCircle } from "lucide-react";
 import { PhoneFrame, Bubble } from "@/components/phone-chat";
 import { ScanToText } from "@/components/scan-to-text";
 import { GuidedWalkthrough } from "@/components/guided-walkthrough";
@@ -33,18 +33,6 @@ const DEMO: Turn[] = [
   { from: "vouch", text: "Product Designer at Acme.\nYour estimated fit: 82%\n\nWe found a verified Acme employee who also studied at LUMS. Reply ASK to request a referral." },
   { from: "seeker", text: "ASK" },
   { from: "vouch", text: "Great news! 🎉 Your Acme connection has agreed to refer you." },
-];
-
-const JOURNEY = [
-  { title: `Text START to ${SITE.linqNumberDisplay}`, body: "No app, no account. Just a text.", sample: { from: "seeker", text: "START" } },
-  { title: "Answer 3 quick texts", body: "Your name, last school and most recent employer.", sample: { from: "seeker", text: "Sara, LUMS, Careem" } },
-  { title: "Paste a job link", body: "We read the role and match you with an insider.", sample: { from: "seeker", text: "https://careers.acme.com/jobs/123" } },
-] satisfies { title: string; body: string; sample: Turn }[];
-
-const STEPS = [
-  { icon: Sparkles, title: "We check your fit", body: "Vouch tells you how well you match the role — strengths and gaps." },
-  { icon: Users, title: "We find a real connection", body: "A verified employee who studied or worked where you did." },
-  { icon: ShieldCheck, title: "They reply YES", body: "Only then do they see your details and CV. You get a text the moment it happens." },
 ];
 
 function StartButton({ big }: { big?: boolean }) {
@@ -105,48 +93,14 @@ function Index() {
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-sm text-muted-foreground">
-          <span className="font-semibold text-foreground">Free referral policy:</span> job seekers never pay and insiders are never paid. Employers pay for qualified candidates — <Link to="/pricing" className="underline underline-offset-4">see pricing</Link> or <Link to="/story" className="underline underline-offset-4">why we built Vouch</Link>.
-        </p>
+        <Link to="/story" className="mt-4 inline-block font-medium underline underline-offset-4">Why we built Vouch →</Link>
       </section>
 
       <section className="mx-auto max-w-6xl px-5 pb-16">
-        <h2 className="font-display text-3xl font-semibold md:text-4xl">Get started in 3 texts</h2>
-        <ol className="mt-8 grid gap-6 md:grid-cols-3">
-          {JOURNEY.map((j, i) => (
-            <li key={j.title} className="rounded-3xl border bg-card p-6">
-              <span className="font-display text-4xl text-accent">{i + 1}</span>
-              <h3 className="mt-2 text-lg font-semibold">{j.title}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{j.body}</p>
-              <div className="mt-4"><Bubble turn={j.sample} /></div>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="border-y bg-primary text-primary-foreground">
-        <div className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="font-display text-3xl font-semibold md:text-4xl">What happens next</h2>
-          <div className="mt-10 grid gap-8 md:grid-cols-3">
-            {STEPS.map((s, i) => (
-              <div key={s.title}>
-                <div className="flex items-center gap-3">
-                  <span className="font-display text-4xl text-accent">{i + 1}</span>
-                  <s.icon className="h-5 w-5 opacity-80" />
-                </div>
-                <h3 className="mt-3 text-lg font-semibold">{s.title}</h3>
-                <p className="mt-1 text-sm opacity-80">{s.body}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-6xl px-5 py-16">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="font-display text-3xl font-semibold md:text-4xl">Where we can refer you</h2>
-            <p className="mt-2 text-muted-foreground">Jobs at connector companies have the best chance of a match.</p>
+            <p className="mt-2 text-muted-foreground">Jobs at these companies have the best chance of a match.</p>
           </div>
           <Link to="/companies" className="font-medium underline underline-offset-4">See all companies →</Link>
         </div>
@@ -156,18 +110,19 @@ function Index() {
               key={c.name}
               className="inline-flex items-center gap-2 rounded-full border-2 border-primary/30 bg-card px-5 py-2.5 font-display text-lg"
             >
+              <BadgeCheck className="h-4 w-4 text-primary" aria-hidden="true" />
               {c.name}
-              <span className="rounded-full bg-primary px-2 py-0.5 font-sans text-xs font-medium text-primary-foreground">
-                Real referrer
-              </span>
             </span>
           ))}
           {SAMPLE_COMPANIES.map((c) => (
-            <span key={c.name} className="rounded-full border bg-card px-5 py-2.5 font-display text-lg">{c.name}</span>
+            <span key={c.name} className="inline-flex items-center gap-2 rounded-full border bg-card px-5 py-2.5 font-display text-lg text-muted-foreground">
+              {c.name}
+              <span className="font-sans text-xs">example</span>
+            </span>
           ))}
         </div>
         <p className="mt-4 text-sm text-muted-foreground">
-          Companies without a tag are samples for the demo.
+          ✓ A verified employee has signed up to refer. The rest are examples for the demo.
         </p>
       </section>
 

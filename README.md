@@ -14,7 +14,7 @@
 - FAQ page answering the questions seekers and referrers ask most, including exactly how a work email is used
 
 - v0.5 sample fit reports on Pricing and Try it: three strengths, two improvement areas, one CV suggestion
-- Clearly labelled Pro Fit Pack purchase preview and Founding Connector recognition
+- Clearly labelled Pro Fit Pack purchase preview and a single plain verified-referrer tag on the companies list
 
 ## Architecture
 ```text
