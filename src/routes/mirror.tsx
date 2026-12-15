@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
+import { LiveActivityStrip } from "@/components/live-activity-strip";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import { API, SAMPLE_TURNS, type Turn } from "@/lib/vouch-data";
 
@@ -65,6 +66,9 @@ function Mirror() {
           ))}
         </div>
       </PhoneFrame>
+      <div className="md:col-span-2">
+        <LiveActivityStrip />
+      </div>
     </div>
   );
 }

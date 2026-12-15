@@ -17,6 +17,7 @@ import { handleBrainPost } from "@/routes/api/brain";
 import { handleMetricsGet } from "@/routes/api/metrics";
 import { handleProfileDelete, handleProfileGet, handleProfilePost } from "@/routes/api/profile";
 import { handleTurnsGet } from "@/routes/api/turns";
+import { handleVisitPost } from "@/routes/api/visit";
 import {
   computeStripeWebhookSignature,
   handleStripeWebhookPost,
@@ -481,5 +482,90 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     expect(turnsBody.redacted).toBe(true);
     expect(turnsBody.turns.length).toBeGreaterThan(0);
     expect(JSON.stringify(turnsBody.turns)).not.toContain("+923005551234");
+  });
+
+  it("tracks unique visitors and countries via POST /api/visit (filtering bots & deduplicating reloads) and exposes them in GET /api/metrics", async () => {
+    // 1. Bots and crawlers are ignored cleanly
+    const botRes = await handleVisitPost(
+      new Request("http://localhost/api/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+          "cf-ipcountry": "US",
+        },
+        body: JSON.stringify({ visitorId: "bot-1" }),
+      }),
+      { nowMs: BASE_NOW_MS },
+    );
+    expect(botRes.status).toBe(200);
+    expect((await botRes.json()) as { ignored: boolean }).toMatchObject({ ignored: true });
+
+    const browserUa =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1";
+
+    // 2. Real visitor from Pakistan (PK)
+    const pk1 = await handleVisitPost(
+      new Request("http://localhost/api/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "user-agent": browserUa,
+          "cf-ipcountry": "PK",
+          "cf-connecting-ip": "203.0.113.10",
+        },
+        body: JSON.stringify({ visitorId: "session-pk-1" }),
+      }),
+      { nowMs: BASE_NOW_MS },
+    );
+    expect((await pk1.json()) as { counted: boolean }).toMatchObject({ counted: true });
+
+    // 3. Same session reloading does NOT inflate counts
+    const pkReload = await handleVisitPost(
+      new Request("http://localhost/api/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "user-agent": browserUa,
+          "cf-ipcountry": "PK",
+        },
+        body: JSON.stringify({ visitorId: "session-pk-1" }),
+      }),
+      { nowMs: BASE_NOW_MS + 5000 },
+    );
+    expect((await pkReload.json()) as { counted: boolean }).toMatchObject({ counted: false });
+
+    // 4. Real visitor from Hungary (HU)
+    const hu1 = await handleVisitPost(
+      new Request("http://localhost/api/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "user-agent": browserUa,
+          "cf-ipcountry": "HU",
+        },
+        body: JSON.stringify({ visitorId: "session-hu-1" }),
+      }),
+      { nowMs: BASE_NOW_MS + 10_000 },
+    );
+    expect((await hu1.json()) as { counted: boolean }).toMatchObject({ counted: true });
+
+    // 5. GET /api/metrics exposes deduplicated visitors & country names with zero raw IPs
+    const metricsRes = await handleMetricsGet();
+    const metricsText = await metricsRes.text();
+    expect(metricsText).not.toContain("203.0.113.10");
+    const metricsBody = JSON.parse(metricsText) as {
+      metrics: {
+        visitors: {
+          uniqueVisitors: number;
+          countries: { code: string; name: string; count: number }[];
+        };
+      };
+    };
+    expect(metricsBody.metrics.visitors.uniqueVisitors).toBe(2);
+    expect(metricsBody.metrics.visitors.countries).toEqual([
+      { code: "HU", name: "Hungary", count: 1 },
+      { code: "PK", name: "Pakistan", count: 1 },
+    ]);
   });
 });

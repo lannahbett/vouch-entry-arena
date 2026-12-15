@@ -30,6 +30,7 @@ export const API = {
   profile: "/api/profile",
   badges: "/api/badges",
   stripeWebhook: "/api/webhooks/stripe",
+  visit: "/api/visit",
 };
 
 export type ConnectorCompany = {
@@ -101,6 +102,17 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "v0.5.2",
+    date: "December 15, 2026",
+    title: "Live Traction & Website Feedback",
+    fromFeedback: true,
+    items: [
+      "Privacy-safe visitor & country tracking (POST /api/visit): deduplicates unique sessions in Upstash, filters bots/crawlers, and aggregates countries via Cloudflare's cf-ipcountry header with zero personal data.",
+      "New Live on Vouch activity strip on the home page and Live Mirror showing real-time unique visitors, countries reached, verified insiders, seekers onboarded, and referral requests.",
+      "New floating Share feedback widget across the site (wired to POST /api/feedback) with role selector and optional 1–5 rating.",
+    ],
+  },
   {
     version: "v0.5.1",
     date: "December 15, 2026",

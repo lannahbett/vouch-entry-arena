@@ -28,6 +28,7 @@ import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMetricsRouteImport } from './routes/api/metrics'
 import { Route as ApiProfileRouteImport } from './routes/api/profile'
 import { Route as ApiTurnsRouteImport } from './routes/api/turns'
+import { Route as ApiVisitRouteImport } from './routes/api/visit'
 import { Route as ApiReferralsHandoffRouteImport } from './routes/api/referrals/handoff'
 import { Route as ApiReferralsSummaryRouteImport } from './routes/api/referrals/summary'
 import { Route as ApiReferrersIndexRouteImport } from './routes/api/referrers/index'
@@ -130,6 +131,11 @@ const ApiTurnsRoute = ApiTurnsRouteImport.update({
   path: '/api/turns',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiVisitRoute = ApiVisitRouteImport.update({
+  id: '/api/visit',
+  path: '/api/visit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiReferralsHandoffRoute = ApiReferralsHandoffRouteImport.update({
   id: '/api/referrals/handoff',
   path: '/api/referrals/handoff',
@@ -181,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/api/metrics': typeof ApiMetricsRoute
   '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
+  '/api/visit': typeof ApiVisitRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/api/metrics': typeof ApiMetricsRoute
   '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
+  '/api/visit': typeof ApiVisitRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
@@ -236,6 +244,7 @@ export interface FileRoutesById {
   '/api/metrics': typeof ApiMetricsRoute
   '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
+  '/api/visit': typeof ApiVisitRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
@@ -265,6 +274,7 @@ export interface FileRouteTypes {
     | '/api/metrics'
     | '/api/profile'
     | '/api/turns'
+    | '/api/visit'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
@@ -292,6 +302,7 @@ export interface FileRouteTypes {
     | '/api/metrics'
     | '/api/profile'
     | '/api/turns'
+    | '/api/visit'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
@@ -319,6 +330,7 @@ export interface FileRouteTypes {
     | '/api/metrics'
     | '/api/profile'
     | '/api/turns'
+    | '/api/visit'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
@@ -347,6 +359,7 @@ export interface RootRouteChildren {
   ApiMetricsRoute: typeof ApiMetricsRoute
   ApiProfileRoute: typeof ApiProfileRoute
   ApiTurnsRoute: typeof ApiTurnsRoute
+  ApiVisitRoute: typeof ApiVisitRoute
   ApiReferralsHandoffRoute: typeof ApiReferralsHandoffRoute
   ApiReferralsSummaryRoute: typeof ApiReferralsSummaryRoute
   ApiReferrersVerifyRoute: typeof ApiReferrersVerifyRoute
@@ -490,6 +503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTurnsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/visit': {
+      id: '/api/visit'
+      path: '/api/visit'
+      fullPath: '/api/visit'
+      preLoaderRoute: typeof ApiVisitRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/referrals/handoff': {
       id: '/api/referrals/handoff'
       path: '/api/referrals/handoff'
@@ -555,6 +575,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMetricsRoute: ApiMetricsRoute,
   ApiProfileRoute: ApiProfileRoute,
   ApiTurnsRoute: ApiTurnsRoute,
+  ApiVisitRoute: ApiVisitRoute,
   ApiReferralsHandoffRoute: ApiReferralsHandoffRoute,
   ApiReferralsSummaryRoute: ApiReferralsSummaryRoute,
   ApiReferrersVerifyRoute: ApiReferrersVerifyRoute,

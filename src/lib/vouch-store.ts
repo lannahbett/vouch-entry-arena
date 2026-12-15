@@ -133,6 +133,18 @@ export type ConnectorLeaderboardEntry = {
   badges: ConnectorBadge[];
 };
 
+export type CountryVisitCount = {
+  code: string;
+  name: string;
+  count: number;
+};
+
+export type VisitorAnalytics = {
+  uniqueVisitors: number;
+  totalVisits: number;
+  countries: CountryVisitCount[];
+};
+
 export type PitchMetrics = {
   seekersOnboarded: number;
   verifiedReferrers: number;
@@ -152,6 +164,7 @@ export type PitchMetrics = {
   proUsers: number;
   paidFoundingPartners: number;
   badgesAwarded: number;
+  visitors: VisitorAnalytics;
   byCompanyDomain: Record<
     string,
     {
@@ -168,6 +181,7 @@ export type PitchMetrics = {
 
 const VERIFY_TTL_MS = 15 * 60 * 1000;
 const FOLLOWUP_STALE_MS = 48 * 60 * 60 * 1000;
+const MAX_VISITOR_KEYS = 2000;
 
 const referrers = new Map<string, ReferrerRecord>();
 const referralRequests = new Map<string, ReferralRequestRecord>();
@@ -177,6 +191,9 @@ const userFeedbackList: UserFeedbackRecord[] = [];
 const seekerProfiles = new Map<string, SeekerStoredProfile>();
 const proEntitlements = new Map<string, ProEntitlementRecord>();
 const paidPartners: PaidPartnerRecord[] = [];
+const visitorKeySet = new Set<string>();
+const visitorCountryCounts = new Map<string, number>();
+let totalSiteVisits = 0;
 
 export function normalizePhone(raw: string): string {
   const trimmed = raw.trim();
@@ -926,7 +943,102 @@ export function getPitchMetrics(): PitchMetrics {
     proUsers: proEntitlements.size,
     paidFoundingPartners: paidPartners.length,
     badgesAwarded,
+    visitors: getVisitorAnalytics(),
     byCompanyDomain,
+  };
+}
+
+const COUNTRY_FALLBACK_NAMES: Record<string, string> = {
+  PK: "Pakistan",
+  HU: "Hungary",
+  GB: "United Kingdom",
+  US: "United States",
+  DE: "Germany",
+  NL: "Netherlands",
+  AE: "United Arab Emirates",
+  CA: "Canada",
+  IN: "India",
+  FR: "France",
+  ES: "Spain",
+  IT: "Italy",
+  PL: "Poland",
+  AU: "Australia",
+  SG: "Singapore",
+  IE: "Ireland",
+  SE: "Sweden",
+  CH: "Switzerland",
+  AT: "Austria",
+  TR: "Turkey",
+};
+
+export function resolveCountryName(code: string): string {
+  const upper = code.trim().toUpperCase();
+  const known = COUNTRY_FALLBACK_NAMES[upper];
+  if (known) return known;
+  try {
+    const formatter = new Intl.DisplayNames(["en"], { type: "region" });
+    return formatter.of(upper) ?? upper;
+  } catch {
+    return upper;
+  }
+}
+
+export function normalizeCountryCode(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const code = raw.trim().toUpperCase();
+  // Exclude unknown ("XX") and Tor ("T1") Cloudflare pseudo-codes
+  if (!/^[A-Z]{2}$/.test(code) || code === "XX" || code === "T1") {
+    return null;
+  }
+  return code;
+}
+
+/**
+ * Records a privacy-safe site visit (deduplicated by hashed visitor key) and increments
+ * the visitor's country counter from Cloudflare's cf-ipcountry header.
+ */
+export function recordSiteVisit(params: { visitorKey: string; countryCode?: string | null }): {
+  counted: boolean;
+  analytics: VisitorAnalytics;
+} {
+  const key = params.visitorKey.trim().slice(0, 80);
+  if (!key) {
+    return { counted: false, analytics: getVisitorAnalytics() };
+  }
+
+  const alreadyCounted = visitorKeySet.has(key);
+  if (alreadyCounted) {
+    return { counted: false, analytics: getVisitorAnalytics() };
+  }
+
+  if (visitorKeySet.size >= MAX_VISITOR_KEYS) {
+    const oldest = visitorKeySet.values().next().value;
+    if (oldest) visitorKeySet.delete(oldest);
+  }
+  visitorKeySet.add(key);
+  totalSiteVisits += 1;
+
+  const country = normalizeCountryCode(params.countryCode);
+  if (country) {
+    visitorCountryCounts.set(country, (visitorCountryCounts.get(country) ?? 0) + 1);
+  }
+
+  return { counted: true, analytics: getVisitorAnalytics() };
+}
+
+export function getVisitorAnalytics(): VisitorAnalytics {
+  const countries: CountryVisitCount[] = Array.from(visitorCountryCounts.entries())
+    .map(([code, count]) => ({
+      code,
+      name: resolveCountryName(code),
+      count,
+    }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  return {
+    uniqueVisitors: visitorKeySet.size,
+    totalVisits: Math.max(totalSiteVisits, visitorKeySet.size),
+    countries,
   };
 }
 
@@ -1181,11 +1293,20 @@ export function resetStoreForTests(): void {
   seekerProfiles.clear();
   proEntitlements.clear();
   paidPartners.length = 0;
+  visitorKeySet.clear();
+  visitorCountryCounts.clear();
+  totalSiteVisits = 0;
 }
 
 /* ---------- Stateless signed verification tokens + durable snapshot persistence ---------- */
 
 const STORE_SNAPSHOT_KEY = "vouch:store:v1";
+
+type PersistedVisitorData = {
+  visitorKeys: string[];
+  totalVisits: number;
+  countryCounts: Record<string, number>;
+};
 
 type StoreSnapshot = {
   referrers: ReferrerRecord[];
@@ -1196,6 +1317,7 @@ type StoreSnapshot = {
   seekerProfiles?: SeekerStoredProfile[];
   proEntitlements?: ProEntitlementRecord[];
   paidPartners?: PaidPartnerRecord[];
+  visitors?: PersistedVisitorData;
 };
 
 function stripEmailForStorage(ref: ReferrerRecord): ReferrerRecord {
@@ -1408,6 +1530,30 @@ export async function hydrateVouchStore(): Promise<void> {
     }
   }
 
+  if (snap.visitors && typeof snap.visitors === "object") {
+    if (Array.isArray(snap.visitors.visitorKeys)) {
+      for (const vk of snap.visitors.visitorKeys) {
+        if (typeof vk === "string" && vk.trim()) {
+          visitorKeySet.add(vk);
+        }
+      }
+    }
+    if (
+      typeof snap.visitors.totalVisits === "number" &&
+      snap.visitors.totalVisits > totalSiteVisits
+    ) {
+      totalSiteVisits = snap.visitors.totalVisits;
+    }
+    if (snap.visitors.countryCounts && typeof snap.visitors.countryCounts === "object") {
+      for (const [code, count] of Object.entries(snap.visitors.countryCounts)) {
+        const norm = normalizeCountryCode(code);
+        if (norm && typeof count === "number" && count > (visitorCountryCounts.get(norm) ?? 0)) {
+          visitorCountryCounts.set(norm, count);
+        }
+      }
+    }
+  }
+
   // Also scrub any in-memory leaked fixtures if present
   if (purgeLeakedTestFixturesFromStore()) {
     dirty = true;
@@ -1420,6 +1566,10 @@ export async function hydrateVouchStore(): Promise<void> {
 }
 
 export async function persistVouchStore(): Promise<boolean> {
+  const countryCounts: Record<string, number> = {};
+  for (const [code, count] of visitorCountryCounts.entries()) {
+    countryCounts[code] = count;
+  }
   const snap: StoreSnapshot = {
     // Zero-retention guarantee: raw work emails are never persisted to Upstash/KV
     referrers: Array.from(referrers.values()).map(stripEmailForStorage),
@@ -1430,6 +1580,11 @@ export async function persistVouchStore(): Promise<boolean> {
     seekerProfiles: Array.from(seekerProfiles.values()),
     proEntitlements: Array.from(proEntitlements.values()),
     paidPartners: [...paidPartners],
+    visitors: {
+      visitorKeys: Array.from(visitorKeySet).slice(-MAX_VISITOR_KEYS),
+      totalVisits: Math.max(totalSiteVisits, visitorKeySet.size),
+      countryCounts,
+    },
   };
   return writePersistentJson(STORE_SNAPSHOT_KEY, snap);
 }

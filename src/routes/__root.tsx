@@ -12,6 +12,8 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { API } from "../lib/vouch-data";
+import { FeedbackWidget } from "../components/feedback-widget";
 import { SiteHeader, SiteFooter } from "../components/site-chrome";
 
 function NotFoundComponent() {
@@ -136,6 +138,28 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  useEffect(() => {
+    try {
+      const storageKey = "vouch_visit_logged_v1";
+      if (window.sessionStorage.getItem(storageKey)) return;
+      const visitorId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      window.sessionStorage.setItem(storageKey, visitorId);
+      void fetch(API.visit, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitorId }),
+        keepalive: true,
+      }).catch(() => {
+        // Never disrupt user browsing if visit telemetry fails
+      });
+    } catch {
+      // Ignore restricted sessionStorage environments
+    }
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
@@ -145,6 +169,7 @@ function RootComponent() {
           <Outlet />
         </main>
         <SiteFooter />
+        <FeedbackWidget />
       </div>
     </QueryClientProvider>
   );
