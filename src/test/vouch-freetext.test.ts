@@ -45,7 +45,8 @@ describe("Vouch free-text conversational handling", () => {
     // Natural TIPS question
     res = processBrainMessage({ sessionId: sid, message: "how do I improve my fit?" });
     expect(res.stage).toBe("awaiting_ask");
-    expect(res.replies[0]).toContain("Tip for");
+    expect(res.replies[0]).toContain("3 strengths:");
+    expect(res.replies[0]).toContain("1 CV suggestion:");
 
     // Natural ASK phrase
     res = processBrainMessage({ sessionId: sid, message: "sounds good, go ahead and send it!" });

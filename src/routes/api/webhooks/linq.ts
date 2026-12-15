@@ -3,7 +3,11 @@ import { detectReferrerDecisionIntent } from "@/lib/freetext-parser";
 import { parseLinqWebhookPayload, sendLinqReply, verifyLinqWebhookSignature } from "@/lib/linq";
 import { getServerEnv, hasServerEnv } from "@/lib/server-env";
 import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
-import { handleRealReferrerDecision, processBrainMessage } from "@/lib/vouch-engine";
+import {
+  enrichBrainResponseWithAI,
+  handleRealReferrerDecision,
+  processBrainMessage,
+} from "@/lib/vouch-engine";
 import {
   findPendingReferralForReferrerPhone,
   hydrateVouchStore,
@@ -178,15 +182,19 @@ export async function handleLinqWebhookPost(
     ? await hashSenderId(parsed.senderHandle, sessionSecret)
     : `chat_${parsed.chatId ?? parsed.eventId}`;
 
-  const brainResult = processBrainMessage({
+  const brainReq = {
     sessionId: `linq:${senderKey}`,
     message: parsed.text,
-    role: "seeker",
-    channel: "linq",
+    role: "seeker" as const,
+    channel: "linq" as const,
     messageId: parsed.eventId,
     ...(parsed.chatId ? { seekerChatId: parsed.chatId } : {}),
     ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
-  });
+  };
+  const baseBrainResult = processBrainMessage(brainReq);
+  const brainResult = baseBrainResult.duplicate
+    ? baseBrainResult
+    : await enrichBrainResponseWithAI(brainReq, baseBrainResult);
 
   if (brainResult.duplicate) {
     return Response.json(

@@ -7,6 +7,12 @@
  */
 
 import {
+  analyzeFitDeterministically,
+  formatFitReportForText,
+  generateSmartFitReport,
+  type StructuredFitReport,
+} from "./fit-engine";
+import {
   detectReferrerDecisionIntent,
   detectRoleIntent,
   detectSeekerActionIntent,
@@ -14,18 +20,25 @@ import {
   extractFirstUrl,
   extractOnboardingFields,
   isGreetingOrStart,
+  isProCommand,
   parseFeedbackCommand,
+  parseSkillsCommand,
   type PartialProfile,
   type RoleIntent,
   type SideQuestionKind,
 } from "./freetext-parser";
+import { getServerEnv } from "./server-env";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
 import {
+  consumeProFitCredit,
   createReferralRequest,
   deleteReferrerByPhone,
+  deleteSeekerProfile,
   findPendingReferralForReferrerPhone,
   findVerifiedReferrerMatch,
+  getProEntitlement,
   getReferrerByPhoneAnyStatus,
+  getSeekerProfile,
   getVerifiedConnectorCompanies,
   getVerifiedReferrerByPhone,
   markReferrerOptedOutByPhone,
@@ -34,8 +47,10 @@ import {
   recordUserFeedback,
   resetStoreForTests,
   resolveReferralRequest,
+  upsertSeekerProfile,
   type ReferralRequestRecord,
   type ReferrerRecord,
+  type SeekerStoredProfile,
 } from "./vouch-store";
 
 const PUBLIC_ORIGIN = "https://vouch-entry-arena.lovable.app";
@@ -68,6 +83,7 @@ export type JobEvaluation = {
   strengths: string[];
   gaps: string[];
   cvTip: string;
+  fitReport?: StructuredFitReport;
   matchedBy?: "school" | "employer";
   matchedValue?: string;
   referrerAlias?: string;
@@ -117,6 +133,8 @@ export type BrainResponse = {
   referrerPreview?: string;
   seekerNotification?: string;
   realReferrerDispatch?: ReferrerDispatch;
+  fitReport?: StructuredFitReport;
+  proCredits?: number;
   duplicate?: boolean;
   simulation: boolean;
   privacyNotice: string;
@@ -475,10 +493,16 @@ function evaluateJobAndMatch(
   title: string,
   url?: string,
   hostHint?: string,
+  storedProfile?: SeekerStoredProfile,
+  jobDescription?: string,
 ): JobEvaluation {
   const targetCompany = normalize(companyName);
-  const seekerSchool = normalize(profile.school);
-  const seekerEmployer = normalize(profile.employer);
+  const allSchools = new Set(
+    [profile.school, ...(storedProfile?.schools ?? [])].map(normalize).filter(Boolean),
+  );
+  const allEmployers = new Set(
+    [profile.employer, ...(storedProfile?.employers ?? [])].map(normalize).filter(Boolean),
+  );
 
   let matchedBy: "school" | "employer" | undefined;
   let matchedValue: string | undefined;
@@ -486,12 +510,14 @@ function evaluateJobAndMatch(
   let realReferrer: ReferrerRecord | undefined;
   let resolvedCompany = companyName;
 
-  // 1. Prioritize real verified referrers registered in v0.3
+  // 1. Prioritize real verified referrers registered in v0.3+ (including extra schools/employers from /profile)
   const liveMatch = findVerifiedReferrerMatch({
     companyName,
     ...(hostHint ? { companyDomainHint: hostHint } : {}),
     seekerSchool: profile.school,
     seekerEmployer: profile.employer,
+    ...(storedProfile?.schools.length ? { extraSchools: storedProfile.schools } : {}),
+    ...(storedProfile?.employers.length ? { extraEmployers: storedProfile.employers } : {}),
   });
 
   if (liveMatch) {
@@ -513,14 +539,14 @@ function evaluateJobAndMatch(
     }
 
     for (const ref of companyReferrers) {
-      const schoolHit = ref.schools.find((s) => normalize(s) === seekerSchool);
+      const schoolHit = ref.schools.find((s) => allSchools.has(normalize(s)));
       if (schoolHit) {
         matchedBy = "school";
         matchedValue = schoolHit;
         referrerAlias = ref.alias;
         break;
       }
-      const empHit = ref.pastEmployers.find((e) => normalize(e) === seekerEmployer);
+      const empHit = ref.pastEmployers.find((e) => allEmployers.has(normalize(e)));
       if (empHit) {
         matchedBy = "employer";
         matchedValue = empHit;
@@ -530,28 +556,23 @@ function evaluateJobAndMatch(
     }
   }
 
-  const isDesigner = title.toLowerCase().includes("design");
-  const isEngineer = title.toLowerCase().includes("engineer");
+  const fitReport = analyzeFitDeterministically({
+    seekerName: profile.name,
+    school: profile.school,
+    employer: profile.employer,
+    ...(storedProfile?.schools.length ? { extraSchools: storedProfile.schools } : {}),
+    ...(storedProfile?.employers.length ? { extraEmployers: storedProfile.employers } : {}),
+    ...(storedProfile?.skills.length ? { skills: storedProfile.skills } : {}),
+    ...(storedProfile?.cvSummary ? { cvSummary: storedProfile.cvSummary } : {}),
+    jobTitle: title,
+    jobCompany: resolvedCompany,
+    ...(jobDescription ? { jobDescription } : {}),
+  });
 
-  const strengths = isDesigner
-    ? ["Figma", "UX research", `Experience at ${profile.employer}`]
-    : isEngineer
-      ? ["TypeScript & APIs", "System design", `Experience at ${profile.employer}`]
-      : ["Cross-functional delivery", "User discovery", `Experience at ${profile.employer}`];
-
-  const gaps = isDesigner
-    ? ["B2B product experience", "Design-system metrics"]
-    : isEngineer
-      ? ["Production observability at scale", "Domain-specific case study"]
-      : ["Quantified growth metrics", "Enterprise stakeholder examples"];
-
-  const cvTip = isDesigner
-    ? "Add one B2B project to your CV — even a short case study — and show the outcome in numbers."
-    : isEngineer
-      ? "Highlight one shipped system on your CV with latency, reliability, or user-impact numbers."
-      : "Add two bullet points showing measurable outcomes from your most recent role.";
-
-  const fitPercent = matchedBy ? 82 : 74;
+  const strengths = fitReport.strengths.map((s) => s.title);
+  const gaps = fitReport.improvements.map((i) => i.title);
+  const cvTip = fitReport.cvSuggestion.action;
+  const fitPercent = fitReport.score ?? (matchedBy ? 82 : 74);
 
   const evaluation: JobEvaluation = {
     title,
@@ -560,6 +581,7 @@ function evaluateJobAndMatch(
     strengths,
     gaps,
     cvTip,
+    fitReport,
   };
   if (url !== undefined) evaluation.url = url;
   if (matchedBy !== undefined) evaluation.matchedBy = matchedBy;
@@ -651,12 +673,16 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     recordTurn(role, text, namesToMask);
   }
 
+  const seekerProfileKey = req.seekerPhone ?? sessionId;
+
   const finish = (
     replies: string[],
     extra?: {
       referrerPreview?: string;
       seekerNotification?: string;
       realReferrerDispatch?: ReferrerDispatch;
+      fitReport?: StructuredFitReport;
+      proCredits?: number;
     },
   ): BrainResponse => {
     const mask = session.profile?.name ? [session.profile.name] : [];
@@ -760,19 +786,26 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         ];
       }
 
+      const storedProfile = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
       const evaluation = evaluateJobAndMatch(
         profile,
         urlCheck.companyName,
         req.resolvedJobTitle ?? urlCheck.titleGuess ?? "Product Role",
         inlineUrl,
         urlCheck.host,
+        storedProfile,
       );
       session.job = evaluation;
+
+      const fitSummaryLine =
+        evaluation.fitReport && evaluation.fitReport.score !== null
+          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved skills)`
+          : `Initial match check (add skills with "SKILLS: React, Figma..." or /profile for a personalized fit score)`;
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
+          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for 3 strengths, 2 gaps & a CV rewrite, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
         ];
       }
 
@@ -783,21 +816,35 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           : `also worked at ${evaluation.matchedValue}`;
 
       return [
-        `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS to improve your fit first.`,
+        `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
+        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS for your full fit report & CV suggestion.`,
       ];
     }
 
     // Paste-the-description fallback
     const pasted = extractFromPastedDescription(inputText);
     if (pasted) {
-      const evaluation = evaluateJobAndMatch(profile, pasted.company, pasted.title);
+      const storedProfile = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
+      const evaluation = evaluateJobAndMatch(
+        profile,
+        pasted.company,
+        pasted.title,
+        undefined,
+        undefined,
+        storedProfile,
+        inputText,
+      );
       session.job = evaluation;
+
+      const fitSummaryLine =
+        evaluation.fitReport && evaluation.fitReport.score !== null
+          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved skills)`
+          : `Initial match check (add skills with "SKILLS: React, Figma..." or /profile for a personalized fit score)`;
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}% (sample assessment)\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for a fit report, or see companies where we have connectors: /companies.`,
+          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for 3 strengths, 2 gaps & a CV rewrite, or see companies where we have connectors: /companies.`,
         ];
       }
 
@@ -808,8 +855,8 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           : `also worked at ${evaluation.matchedValue}`;
 
       return [
-        `${evaluation.title} at ${evaluation.company}.\n\nYour estimated fit: ${evaluation.fitPercent}%\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS to improve your fit first.`,
+        `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
+        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS for your full fit report & CV suggestion.`,
       ];
     }
 
@@ -855,12 +902,104 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.awaitingFeedback;
     delete session.activeRole;
     session.stage = "idle";
+    deleteSeekerProfile(sessionId);
+    if (req.seekerPhone) deleteSeekerProfile(req.seekerPhone);
     const deletedReferrer = req.seekerPhone ? deleteReferrerByPhone(req.seekerPhone) : false;
     return finish([
       deletedReferrer
-        ? "Done. Your Vouch profile, referrer registration, and conversation data have been permanently deleted. Text START anytime if you want to begin again."
-        : "Done. Your Vouch profile and conversation data have been deleted. Text START anytime if you want to begin again.",
+        ? "Done. Your Vouch profile, CV, referrer registration, and conversation data have been permanently deleted. Text START anytime if you want to begin again."
+        : "Done. Your Vouch profile, CV, and conversation data have been deleted. Text START anytime if you want to begin again.",
     ]);
+  }
+
+  // v0.5 SKILLS command: lets seekers add real skills/tech stack over text for honest Smarter Fit scoring
+  const skillsCmd = parseSkillsCommand(text);
+  if (skillsCmd) {
+    if (skillsCmd.skills.length === 0) {
+      return finish([
+        "Send your main skills separated by commas — for example: SKILLS: React, TypeScript, Figma, 2 yrs frontend.",
+      ]);
+    }
+    const saved = upsertSeekerProfile({
+      key: seekerProfileKey,
+      ...(session.profile?.name ? { name: session.profile.name } : {}),
+      ...(session.profile?.school ? { schools: [session.profile.school] } : {}),
+      ...(session.profile?.employer ? { employers: [session.profile.employer] } : {}),
+      skills: skillsCmd.skills,
+      cvSummary: skillsCmd.raw,
+    });
+    const skillList = saved?.skills.join(", ") ?? skillsCmd.skills.join(", ");
+
+    // If they already sent a job, immediately recalculate an honest personalized fit report!
+    if (session.job && session.profile) {
+      const proStatus = getProEntitlement(seekerProfileKey);
+      const refreshedReport = analyzeFitDeterministically({
+        seekerName: session.profile.name,
+        school: session.profile.school,
+        employer: session.profile.employer,
+        ...(saved?.schools.length ? { extraSchools: saved.schools } : {}),
+        ...(saved?.employers.length ? { extraEmployers: saved.employers } : {}),
+        skills: saved?.skills ?? skillsCmd.skills,
+        ...(saved?.cvSummary ? { cvSummary: saved.cvSummary } : {}),
+        jobTitle: session.job.title,
+        jobCompany: session.job.company,
+        proUnlocked: proStatus.active,
+      });
+      session.job.fitReport = refreshedReport;
+      if (refreshedReport.score !== null) session.job.fitPercent = refreshedReport.score;
+      session.job.strengths = refreshedReport.strengths.map((s) => s.title);
+      session.job.gaps = refreshedReport.improvements.map((i) => i.title);
+      session.job.cvTip = refreshedReport.cvSuggestion.action;
+      return finish(
+        [
+          `Saved your skills (${skillList})!`,
+          formatFitReportForText(refreshedReport, {
+            ...(proStatus.active ? { proCreditsRemaining: proStatus.creditsRemaining } : {}),
+            includeAskPrompt: session.stage === "awaiting_ask",
+          }),
+        ],
+        {
+          fitReport: refreshedReport,
+          proCredits: proStatus.creditsRemaining,
+        },
+      );
+    }
+
+    return finish([
+      `Saved your skills (${skillList})! Now send a job link (or paste a role & company) for an honest Smarter Fit assessment — or update your full CV anytime at ${PUBLIC_ORIGIN}/profile.`,
+    ]);
+  }
+
+  // v0.5 PRO command: check active 5-job Pro Fit Pack credits or share Stripe payment link
+  if (isProCommand(text)) {
+    const proStatus = getProEntitlement(seekerProfileKey);
+    if (proStatus.active) {
+      return finish(
+        [
+          `Your Vouch Pro Fit Pack is active! You have ${proStatus.creditsRemaining} of ${proStatus.totalPurchased} full AI fit reports left.\n\nSend any job link or reply TIPS on your current role to use a Pro report. Referrals and matching stay free.`,
+        ],
+        { proCredits: proStatus.creditsRemaining },
+      );
+    }
+
+    const baseStripeLink = getServerEnv("STRIPE_PRO_PAYMENT_LINK");
+    if (baseStripeLink) {
+      const separator = baseStripeLink.includes("?") ? "&" : "?";
+      const checkoutUrl = `${baseStripeLink}${separator}client_reference_id=${encodeURIComponent(seekerProfileKey)}`;
+      return finish(
+        [
+          `Vouch Pro Fit Pack ($5 one-time, no subscription) unlocks 5 full AI fit reports, tailored CV rewrites, and deeper TIPS.\n\nCheckout: ${checkoutUrl}\n\nAs soon as Stripe confirms payment, your 5 Pro reports unlock automatically on this number. Referrals and matching are always free.`,
+        ],
+        { proCredits: 0 },
+      );
+    }
+
+    return finish(
+      [
+        `Vouch Pro Fit Pack ($5 one-time for 5 full AI fit reports, tailored CV bullet rewrites, and deeper TIPS) is almost ready — live Stripe checkout opens shortly at ${PUBLIC_ORIGIN}/pricing.\n\nMeanwhile, you can text "SKILLS: ..." and reply TIPS for a free Smarter Fit breakdown. Referrals and matching are always free.`,
+      ],
+      { proCredits: 0 },
+    );
   }
 
   // Product experience feedback capture (FEEDBACK or follow-up message after bare FEEDBACK)
@@ -1141,9 +1280,32 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       // Allow TIPS (exact or natural) if a previous job was already evaluated (e.g. no-connection flow)
       if (detectSeekerActionIntent(text) === "TIPS" && session.job) {
-        return finish([
-          `Fit tips for ${session.job.title} at ${session.job.company}:\n• Strengths: ${session.job.strengths.join(", ")}\n• Improve: ${session.job.gaps.join(", ")}\n• CV tip: ${session.job.cvTip}`,
-        ]);
+        const stored = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
+        const creditUse = consumeProFitCredit(seekerProfileKey);
+        const report = analyzeFitDeterministically({
+          seekerName: profile.name,
+          school: profile.school,
+          employer: profile.employer,
+          ...(stored?.schools.length ? { extraSchools: stored.schools } : {}),
+          ...(stored?.employers.length ? { extraEmployers: stored.employers } : {}),
+          ...(stored?.skills.length ? { skills: stored.skills } : {}),
+          ...(stored?.cvSummary ? { cvSummary: stored.cvSummary } : {}),
+          jobTitle: session.job.title,
+          jobCompany: session.job.company,
+          proUnlocked: creditUse.consumed,
+        });
+        session.job.fitReport = report;
+        return finish(
+          [
+            formatFitReportForText(report, {
+              ...(creditUse.consumed ? { proCreditsRemaining: creditUse.creditsRemaining } : {}),
+            }),
+          ],
+          {
+            fitReport: report,
+            proCredits: creditUse.creditsRemaining,
+          },
+        );
       }
 
       return finish(evaluateJobInput(session, profile, text, req));
@@ -1162,9 +1324,33 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       const seekerIntent = detectSeekerActionIntent(text);
       if (seekerIntent === "TIPS") {
-        return finish([
-          `Tip for ${session.job.title} at ${session.job.company}: ${session.job.cvTip}\n\nReply ASK (or "go ahead") when you're ready to request the referral.`,
-        ]);
+        const stored = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
+        const creditUse = consumeProFitCredit(seekerProfileKey);
+        const report = analyzeFitDeterministically({
+          seekerName: session.profile.name,
+          school: session.profile.school,
+          employer: session.profile.employer,
+          ...(stored?.schools.length ? { extraSchools: stored.schools } : {}),
+          ...(stored?.employers.length ? { extraEmployers: stored.employers } : {}),
+          ...(stored?.skills.length ? { skills: stored.skills } : {}),
+          ...(stored?.cvSummary ? { cvSummary: stored.cvSummary } : {}),
+          jobTitle: session.job.title,
+          jobCompany: session.job.company,
+          proUnlocked: creditUse.consumed,
+        });
+        session.job.fitReport = report;
+        return finish(
+          [
+            formatFitReportForText(report, {
+              ...(creditUse.consumed ? { proCreditsRemaining: creditUse.creditsRemaining } : {}),
+              includeAskPrompt: true,
+            }),
+          ],
+          {
+            fitReport: report,
+            proCredits: creditUse.creditsRemaining,
+          },
+        );
       }
       if (seekerIntent === "ASK") {
         session.stage = "sent";
@@ -1323,5 +1509,59 @@ export function handleRealReferrerDecision(params: {
     decision: params.decision,
     referrerReply,
     seekerNotify,
+  };
+}
+
+/**
+ * Optional async AI enrichment for Smarter Fit TIPS reports when GEMINI_API_KEY is configured.
+ * Falls back transparently to the already-computed deterministic report if offline or unconfigured.
+ */
+export async function enrichBrainResponseWithAI(
+  req: BrainRequest,
+  res: BrainResponse,
+  deps?: { apiKey?: string; fetchImpl?: typeof fetch },
+): Promise<BrainResponse> {
+  if (!res.fitReport) return res;
+  const session = sessions.get(res.sessionId);
+  if (!session?.profile || !session.job) return res;
+
+  const seekerProfileKey = req.seekerPhone ?? res.sessionId;
+  const stored = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(res.sessionId);
+  const aiReport = await generateSmartFitReport(
+    {
+      seekerName: session.profile.name,
+      school: session.profile.school,
+      employer: session.profile.employer,
+      ...(stored?.schools.length ? { extraSchools: stored.schools } : {}),
+      ...(stored?.employers.length ? { extraEmployers: stored.employers } : {}),
+      ...(stored?.skills.length ? { skills: stored.skills } : {}),
+      ...(stored?.cvSummary ? { cvSummary: stored.cvSummary } : {}),
+      jobTitle: session.job.title,
+      jobCompany: session.job.company,
+      proUnlocked: res.fitReport.proUnlocked,
+    },
+    deps,
+  );
+
+  if (aiReport.source !== "ai") return res;
+  session.job.fitReport = aiReport;
+  if (aiReport.score !== null) session.job.fitPercent = aiReport.score;
+
+  const formatted = formatFitReportForText(aiReport, {
+    ...(res.fitReport.proUnlocked && res.proCredits !== undefined
+      ? { proCreditsRemaining: res.proCredits }
+      : {}),
+    includeAskPrompt: session.stage === "awaiting_ask",
+  });
+
+  const nextReplies = [...res.replies];
+  if (nextReplies.length > 0) {
+    nextReplies[nextReplies.length - 1] = formatted;
+  }
+
+  return {
+    ...res,
+    replies: nextReplies,
+    fitReport: aiReport,
   };
 }

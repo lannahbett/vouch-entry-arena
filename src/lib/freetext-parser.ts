@@ -72,6 +72,41 @@ export function parseFeedbackCommand(text: string): { inlineText: string } | nul
   return { inlineText: rest };
 }
 
+/**
+ * Detects `SKILLS: React, TypeScript...` or "my skills are React, Figma..." so seekers can share
+ * real skills/tech stack over text for an honest Smarter Fit assessment.
+ */
+export function parseSkillsCommand(text: string): { skills: string[]; raw: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  let body: string | null = null;
+  if (/^skills(?:\s*[:\-–—]\s*|\s+)/i.test(trimmed)) {
+    body = trimmed.replace(/^skills\s*[:\-–—]?\s*/i, "").trim();
+  } else if (/^my\s+skills\s+(?:are|include)\s*[:\-–—]?\s*/i.test(trimmed)) {
+    body = trimmed.replace(/^my\s+skills\s+(?:are|include)\s*[:\-–—]?\s*/i, "").trim();
+  }
+  if (body === null) return null;
+
+  const skills = body
+    .split(/[,;|/\n]+|\band\b/i)
+    .map((s) => s.replace(/[.!?]+$/, "").trim())
+    .filter((s) => s.length >= 2 && s.length <= 50)
+    .slice(0, 15);
+
+  return { skills, raw: body };
+}
+
+/** Detects explicit PRO command or natural request to unlock the $5 Vouch Pro Fit Pack. */
+export function isProCommand(text: string): boolean {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return false;
+  if (clean === "pro" || clean === "pro fit" || clean === "pro pack") return true;
+  return /\b(buy\s+pro|unlock\s+pro|upgrade\s+to\s+pro|vouch\s+pro\s+fit\s+pack|pro\s+fit\s+pack)\b/i.test(
+    clean,
+  );
+}
+
 /** Extracts the first http(s) URL anywhere inside a free-text message. */
 export function extractFirstUrl(text: string): string | null {
   const match = text.match(/https?:\/\/[^\s<>]+/i);

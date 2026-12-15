@@ -1,14 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { PageIntro, SampleBadge } from "@/components/sample-badge";
+import { Check, Trash2 } from "lucide-react";
+import { PageIntro } from "@/components/sample-badge";
+import { API } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/profile")({
   head: () => ({
     meta: [
       { title: "Your profile — Vouch" },
-      { name: "description", content: "Optionally add your CV, schools and employers to improve your Vouch fit assessment." },
+      {
+        name: "description",
+        content:
+          "Optionally add your CV, skills, schools and employers to improve your Vouch Smarter Fit assessment.",
+      },
       { property: "og:title", content: "Your Vouch profile" },
-      { property: "og:description", content: "Optional details that sharpen your fit assessment." },
+      {
+        property: "og:description",
+        content: "Optional details that sharpen your fit assessment.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -17,27 +26,196 @@ export const Route = createFileRoute("/profile")({
   component: Profile,
 });
 
-const field = "w-full rounded-xl border bg-background px-4 py-2.5 outline-hidden focus:ring-2 focus:ring-ring";
+const field =
+  "w-full rounded-xl border bg-background px-4 py-2.5 outline-hidden focus:ring-2 focus:ring-ring";
 
 function Profile() {
-  const [saved, setSaved] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [schools, setSchools] = useState("");
+  const [employers, setEmployers] = useState("");
+  const [skills, setSkills] = useState("");
+  const [cvSummary, setCvSummary] = useState("");
+  const [cvFileName, setCvFileName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+
+  async function handleSave(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setErrorMessage("");
+    setStatusMessage("");
+    setSaving(true);
+    try {
+      const res = await fetch(API.profile, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: phone.trim(),
+          schools,
+          employers,
+          skills,
+          cvSummary,
+          ...(cvFileName ? { cvFileName } : {}),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        skillsCount?: number;
+        schoolsCount?: number;
+      };
+      if (!res.ok || !data.ok) {
+        setErrorMessage(data.error ?? "Could not save your profile. Please check your number.");
+        return;
+      }
+      setStatusMessage(
+        `Saved! Your Smarter Fit score and connector matches will now use your ${data.skillsCount ?? 0} saved skill(s) and extra background.`,
+      );
+    } catch {
+      setErrorMessage("Network error while saving your profile. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!phone.trim()) {
+      setErrorMessage("Enter your mobile number above to delete your saved profile.");
+      return;
+    }
+    setErrorMessage("");
+    setStatusMessage("");
+    setDeleting(true);
+    try {
+      const res = await fetch(`${API.profile}?phone=${encodeURIComponent(phone.trim())}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setErrorMessage(data.error ?? "Could not delete profile.");
+        return;
+      }
+      setSchools("");
+      setEmployers("");
+      setSkills("");
+      setCvSummary("");
+      setCvFileName("");
+      setStatusMessage("Done — your saved profile and CV summary have been permanently deleted.");
+    } catch {
+      setErrorMessage("Network error while deleting your profile.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-5 py-14">
-      <PageIntro eyebrow="Optional" title="Make your fit sharper">
-        You can already get referred by text. Adding more here just helps Vouch match you better. You'll reach this page from a secure link we text you.
+      <PageIntro eyebrow="Optional · Smarter Fit" title="Make your fit sharper">
+        You can already get referred by text. Adding your real skills, extra schools/employers, or a
+        short CV summary here gives you an honest fit score and stronger connector matches.
       </PageIntro>
-      <form onSubmit={(e) => { e.preventDefault(); setSaved(true); }} className="mt-10 space-y-5 rounded-3xl border bg-card p-6 md:p-8">
-        <SampleBadge>Preview — saving opens in v0.4</SampleBadge>
-        <label className="block text-sm font-medium">CV (PDF)<input type="file" accept="application/pdf" className={`${field} mt-1`} /></label>
-        <label className="block text-sm font-medium">Other schools<input placeholder="e.g. LUMS, IBA Karachi" className={`${field} mt-1`} /></label>
-        <label className="block text-sm font-medium">Other employers<input placeholder="e.g. Careem, Daraz" className={`${field} mt-1`} /></label>
-        <label className="block text-sm font-medium">Skills and experience<textarea rows={4} placeholder="Figma, UX research, 4 years in product design…" className={`${field} mt-1`} /></label>
-        <button type="submit" className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground">Save profile</button>
-        {saved && <p className="text-center text-sm text-muted-foreground">Preview only — nothing was stored.</p>}
+      <form
+        onSubmit={(e) => void handleSave(e)}
+        className="mt-10 space-y-5 rounded-3xl border bg-card p-6 md:p-8"
+      >
+        <label className="block text-sm font-medium">
+          Mobile number you text Vouch from
+          <input
+            required
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="+1 415 555 0199"
+            className={`${field} mt-1`}
+          />
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">
+            Links this profile to your iMessage/SMS thread so TIPS and matching use your real
+            background.
+          </span>
+        </label>
+        <label className="block text-sm font-medium">
+          Skills &amp; tech stack
+          <input
+            value={skills}
+            onChange={(e) => setSkills(e.target.value)}
+            placeholder="e.g. React, TypeScript, Figma, SQL, 3 yrs frontend"
+            className={`${field} mt-1`}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          Other schools
+          <input
+            value={schools}
+            onChange={(e) => setSchools(e.target.value)}
+            placeholder="e.g. LUMS, IBA Karachi"
+            className={`${field} mt-1`}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          Other employers
+          <input
+            value={employers}
+            onChange={(e) => setEmployers(e.target.value)}
+            placeholder="e.g. Careem, Daraz"
+            className={`${field} mt-1`}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          CV (PDF, optional)
+          <input
+            type="file"
+            accept="application/pdf,.txt"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              setCvFileName(file ? file.name : "");
+            }}
+            className={`${field} mt-1`}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          Short CV summary or key projects
+          <textarea
+            rows={4}
+            value={cvSummary}
+            onChange={(e) => setCvSummary(e.target.value)}
+            placeholder="Paste 2–4 CV bullets or highlight your biggest shipped projects…"
+            className={`${field} mt-1`}
+          />
+        </label>
+        {errorMessage && (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {errorMessage}
+          </p>
+        )}
+        {statusMessage && (
+          <p className="flex items-center gap-2 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
+            <Check className="h-4 w-4 shrink-0" /> {statusMessage}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save profile"}
+        </button>
       </form>
       <div className="mt-8 rounded-3xl bg-secondary p-6">
         <h2 className="font-display text-xl font-semibold">Delete my data</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Text DELETE to Vouch at any time and we remove your CV and profile. Uploaded CVs are deleted after the event ends anyway.</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Text DELETE to Vouch at any time — or delete your saved profile here — and we immediately
+          remove your CV summary and profile.
+        </p>
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={() => void handleDelete()}
+          className="mt-4 inline-flex items-center gap-2 rounded-full border bg-background px-4 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          {deleting ? "Deleting…" : "Delete my saved profile"}
+        </button>
       </div>
     </div>
   );

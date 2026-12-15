@@ -27,6 +27,9 @@ export const API = {
   companies: "/api/companies",
   metrics: "/api/metrics",
   feedback: "/api/feedback",
+  profile: "/api/profile",
+  badges: "/api/badges",
+  stripeWebhook: "/api/webhooks/stripe",
 };
 
 export type ConnectorCompany = {
@@ -100,14 +103,14 @@ export type ChangelogEntry = {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "v0.5",
-    date: "December 15, 2026 (front-end preview)",
+    date: "December 15, 2026",
     title: "Smarter Fit",
     items: [
-      "Sample fit report on Pricing and Try it: three strengths, two improvement areas and one actionable CV suggestion.",
-      "One-tap sample TIPS preview in the browser, with clearly labelled illustrative coaching and no real messages sent.",
-      "Simpler Companies page: one list with one plain tag per company, and repeated explanations removed across the site.",
-      "Three clear paths for job seekers, employees and employers: in the menu, in a role picker on the home page and Try it, and on a new For employers page.",
-      "Pro Fit Pack purchase preview explains the $5 one-time pack for five jobs; live checkout and full AI reports await backend integration. Referrals stay free.",
+      "Smarter Fit engine: structured 3 strengths, 2 improvement areas, and 1 Before→After CV suggestion via TIPS (powered by Gemini 2.5 Flash when configured, with honest skills-based scoring when offline).",
+      "Real seeker skills & CV profile: text SKILLS: ... or save your skills, extra schools/employers, and CV summary on /profile — extra schools/employers expand matching and DELETE erases everything.",
+      "PRO text command & Stripe webhook (/api/webhooks/stripe): unlocks 5 Pro Fit Pack coaching credits per seeker and records $49 Founding Partner Pilots automatically. Referrals always stay free.",
+      "Privacy-safe Connector Badges & Leaderboard (/api/badges): Founding Connector, First Vouch, Door Opener, Recruiter Ally, and Fast Responder with zero PII exposed.",
+      "Three clear role paths on the home page, Try it, and /employers, plus a cleaner single Companies directory.",
     ],
   },
   {
@@ -300,9 +303,7 @@ export function simulateReply(
       if (cmd === "TIPS") {
         return {
           state,
-          replies: [
-            sampleFitTips(),
-          ],
+          replies: [sampleFitTips()],
         };
       }
       return {
@@ -550,7 +551,11 @@ export const REAL_COMPANIES: RealCompany[] = [
 ];
 
 export type FaqItem = { q: string; a: string };
-export type FaqGroup = { id: "basics" | "referrers" | "seekers" | "pricing"; title: string; items: FaqItem[] };
+export type FaqGroup = {
+  id: "basics" | "referrers" | "seekers" | "pricing";
+  title: string;
+  items: FaqItem[];
+};
 
 export const FAQ: FaqGroup[] = [
   {
@@ -635,25 +640,43 @@ export const FAQ: FaqGroup[] = [
   },
 ];
 
-
 /* ---------- v0.5: illustrative coaching, never a real assessment ---------- */
 export const SAMPLE_FIT_REPORT = {
   candidate: "Sara",
   role: "Product Designer at Acme",
   score: 82,
   strengths: [
-    { title: "Design tooling", detail: "The sample profile includes Figma, a tool used in this example role." },
-    { title: "Research foundation", detail: "UX research experience supports understanding customer needs." },
-    { title: "Relevant product context", detail: "The sample Careem background offers a starting point for discussing product decisions." },
+    {
+      title: "Design tooling",
+      detail: "The sample profile includes Figma, a tool used in this example role.",
+    },
+    {
+      title: "Research foundation",
+      detail: "UX research experience supports understanding customer needs.",
+    },
+    {
+      title: "Relevant product context",
+      detail:
+        "The sample Careem background offers a starting point for discussing product decisions.",
+    },
   ],
   improvements: [
-    { title: "Show B2B depth", detail: "Add a relevant case study showing how you designed for business users." },
-    { title: "Make outcomes concrete", detail: "Explain what changed after your design shipped, using only results you can substantiate." },
+    {
+      title: "Show B2B depth",
+      detail: "Add a relevant case study showing how you designed for business users.",
+    },
+    {
+      title: "Make outcomes concrete",
+      detail:
+        "Explain what changed after your design shipped, using only results you can substantiate.",
+    },
   ],
   cvSuggestion: {
     before: "Worked on a redesign of the onboarding flow.",
-    after: "Redesigned the onboarding flow in Figma, using UX research to identify friction and document the resulting design decisions.",
-    action: "Replace a vague task with the tools, research and decisions you actually contributed. Add a measured outcome only if you have evidence.",
+    after:
+      "Redesigned the onboarding flow in Figma, using UX research to identify friction and document the resulting design decisions.",
+    action:
+      "Replace a vague task with the tools, research and decisions you actually contributed. Add a measured outcome only if you have evidence.",
   },
 };
 

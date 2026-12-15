@@ -1,0 +1,407 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { generateSmartFitReport } from "@/lib/fit-engine";
+import {
+  enrichBrainResponseWithAI,
+  handleRealReferrerDecision,
+  processBrainMessage,
+  resetEngineStateForTests,
+} from "@/lib/vouch-engine";
+import {
+  createReferralRequest,
+  getProEntitlement,
+  registerReferrer,
+  verifyReferrerWorkEmail,
+} from "@/lib/vouch-store";
+import { handleBadgesGet } from "@/routes/api/badges";
+import { handleMetricsGet } from "@/routes/api/metrics";
+import { handleProfileDelete, handleProfileGet, handleProfilePost } from "@/routes/api/profile";
+import {
+  computeStripeWebhookSignature,
+  handleStripeWebhookPost,
+} from "@/routes/api/webhooks/stripe";
+
+const BASE_NOW_MS = 1_797_350_000_000;
+const TEST_STRIPE_SECRET = "whsec_test_stripe_vouch_v05_secret";
+
+describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + Stripe webhook, and Connector badges", () => {
+  beforeEach(() => {
+    resetEngineStateForTests();
+  });
+
+  it("stays honest without skills, then computes a real fit score with 3 strengths, 2 gaps, and 1 CV rewrite after SKILLS", () => {
+    const sid = "v05-honest";
+    processBrainMessage({ sessionId: sid, message: "START" });
+    processBrainMessage({ sessionId: sid, message: "Sara, LUMS, Careem" });
+    const jobRes = processBrainMessage({
+      sessionId: sid,
+      message: "https://careers.acme.com/jobs/123",
+    });
+    expect(jobRes.stage).toBe("awaiting_ask");
+    expect(jobRes.replies[0]).toContain("add skills");
+
+    // TIPS before sharing skills stays transparent and preserves awaiting_ask stage
+    const tipsBefore = processBrainMessage({ sessionId: sid, message: "TIPS" });
+    expect(tipsBefore.stage).toBe("awaiting_ask");
+    expect(tipsBefore.fitReport?.score).toBeNull();
+    expect(tipsBefore.fitReport?.strengths).toHaveLength(3);
+    expect(tipsBefore.fitReport?.improvements).toHaveLength(2);
+    expect(tipsBefore.replies[0]).toContain("3 strengths:");
+    expect(tipsBefore.replies[0]).toContain("2 improvement areas:");
+    expect(tipsBefore.replies[0]).toContain("1 CV suggestion:");
+
+    // Now seeker texts SKILLS -> recalculates real fit score grounded in Figma & UX research
+    const skillsRes = processBrainMessage({
+      sessionId: sid,
+      message: "SKILLS: Figma, UX research, prototyping, design system, 4 yrs product design",
+    });
+    expect(skillsRes.stage).toBe("awaiting_ask");
+    expect(skillsRes.fitReport?.source).toBe("skills_analysis");
+    expect(skillsRes.fitReport?.score).not.toBeNull();
+    expect((skillsRes.fitReport?.score ?? 0) >= 70).toBe(true);
+    expect(skillsRes.replies[0]).toContain("Saved your skills");
+    expect(skillsRes.replies[1]).toContain("3 strengths:");
+  });
+
+  it("enriches fit reports with Gemini 2.5 Flash JSON when GEMINI_API_KEY is supplied", async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      score: 88,
+                      strengths: [
+                        {
+                          title: "Strong React & TypeScript",
+                          detail: "Matches core frontend stack.",
+                        },
+                        { title: "Production delivery at Careem", detail: "Proven scale." },
+                        { title: "Testing discipline", detail: "Writes automated checks." },
+                      ],
+                      improvements: [
+                        { title: "Web performance metrics", detail: "Quantify LCP/INP wins." },
+                        { title: "Design system ownership", detail: "Highlight component reuse." },
+                      ],
+                      cvSuggestion: {
+                        before: "Built frontend screens in React.",
+                        after: "Shipped React & TypeScript checkout flow cutting load time by 32%.",
+                        action: "Put your strongest shipped metric in bullet #1.",
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+
+    const directAi = await generateSmartFitReport(
+      {
+        seekerName: "Ali",
+        school: "FAST NUCES",
+        employer: "Careem",
+        skills: ["React", "TypeScript", "Testing"],
+        cvSummary: "Built React and TypeScript web apps at Careem for 3 years.",
+        jobTitle: "Frontend Engineer",
+        jobCompany: "Stripe",
+        proUnlocked: true,
+      },
+      { apiKey: "test-gemini-key", fetchImpl: mockFetch },
+    );
+    expect(directAi.source).toBe("ai");
+    expect(directAi.score).toBe(88);
+    expect(directAi.cvSuggestion.after).toContain("32%");
+
+    // Also verify enrichBrainResponseWithAI upgrades a TIPS response cleanly
+    const sid = "v05-ai-brain";
+    processBrainMessage({ sessionId: sid, message: "START" });
+    processBrainMessage({ sessionId: sid, message: "Ali, FAST NUCES, Careem" });
+    processBrainMessage({ sessionId: sid, message: "SKILLS: React, TypeScript, Testing" });
+    processBrainMessage({ sessionId: sid, message: "Frontend Engineer at Stripe" });
+    const baseTips = processBrainMessage({ sessionId: sid, message: "TIPS" });
+    const enriched = await enrichBrainResponseWithAI(
+      { sessionId: sid, message: "TIPS" },
+      baseTips,
+      { apiKey: "test-gemini-key", fetchImpl: mockFetch },
+    );
+    expect(enriched.fitReport?.source).toBe("ai");
+    expect(enriched.replies[0]).toContain("88%");
+  });
+
+  it("persists optional seeker profiles via /api/profile, uses extra schools for matching, and wipes on DELETE", async () => {
+    const ref = registerReferrer(
+      {
+        verificationMethod: "linkedin",
+        name: "Elena",
+        linkedinUrl: "https://www.linkedin.com/in/elena-stripe-demo",
+        company: "Stripe",
+        schools: "TU Berlin",
+        phone: "+4915100001111",
+      },
+      BASE_NOW_MS,
+    );
+    if (!ref.ok) throw new Error("referrer setup failed");
+
+    // Save extra school (TU Berlin) + skills via POST /api/profile
+    const saveRes = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: "+923009998877",
+          schools: "TU Berlin",
+          employers: "Systems Limited",
+          skills: "React, TypeScript, Node.js",
+          cvSummary: "3 years building payment UIs in React and TypeScript.",
+        }),
+      }),
+    );
+    expect(saveRes.status).toBe(200);
+
+    const getRes = await handleProfileGet(
+      new Request("http://localhost/api/profile?phone=%2B923009998877"),
+    );
+    const getBody = (await getRes.json()) as { found: boolean; profile: { skills: string[] } };
+    expect(getBody.found).toBe(true);
+    expect(getBody.profile.skills).toContain("React");
+
+    // Seeker onboards with primary school FAST NUCES, yet matches Elena at Stripe via extra school TU Berlin!
+    const sid = "linq:profile-match";
+    processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923009998877",
+      channel: "linq",
+      message: "START",
+    });
+    processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923009998877",
+      channel: "linq",
+      message: "Bilal, FAST NUCES, Careem",
+    });
+    const matchRes = processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923009998877",
+      channel: "linq",
+      message: "Frontend Engineer at Stripe",
+    });
+    expect(matchRes.stage).toBe("awaiting_ask");
+    expect(matchRes.replies[1]).toContain("TU Berlin");
+
+    // DELETE via API wipes profile cleanly
+    const delRes = await handleProfileDelete(
+      new Request("http://localhost/api/profile?phone=%2B923009998877", { method: "DELETE" }),
+    );
+    expect(delRes.status).toBe(200);
+    const afterDel = (await (
+      await handleProfileGet(new Request("http://localhost/api/profile?phone=%2B923009998877"))
+    ).json()) as { found: boolean };
+    expect(afterDel.found).toBe(false);
+  });
+
+  it("verifies Stripe webhooks, unlocks 5 Pro Fit Pack credits idempotently, consumes credits on TIPS, and records Founding Partners", async () => {
+    // Reject bad signature
+    const badRes = await handleStripeWebhookPost(
+      new Request("http://localhost/api/webhooks/stripe", {
+        method: "POST",
+        headers: { "stripe-signature": "t=123,v1=deadbeef" },
+        body: "{}",
+      }),
+      { webhookSecret: TEST_STRIPE_SECRET, nowMs: BASE_NOW_MS },
+    );
+    expect(badRes.status).toBe(401);
+
+    // Valid $5 Pro Fit Pack checkout.session.completed event
+    const proPayload = JSON.stringify({
+      id: "evt_pro_1",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_pro_001",
+          amount_total: 500,
+          client_reference_id: "+923001239999",
+          metadata: { product: "pro_fit_pack" },
+        },
+      },
+    });
+    const ts = String(Math.floor(BASE_NOW_MS / 1000));
+    const sig = await computeStripeWebhookSignature(TEST_STRIPE_SECRET, ts, proPayload);
+
+    const linqSent: string[] = [];
+    const mockLinqFetch: typeof fetch = async (_input, init) => {
+      if (init?.body) linqSent.push(String(init.body));
+      return new Response("{}", { status: 200 });
+    };
+
+    const okRes = await handleStripeWebhookPost(
+      new Request("http://localhost/api/webhooks/stripe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "stripe-signature": sig },
+        body: proPayload,
+      }),
+      {
+        webhookSecret: TEST_STRIPE_SECRET,
+        linqApiKey: "linq_test_key",
+        fetchImpl: mockLinqFetch,
+        nowMs: BASE_NOW_MS,
+      },
+    );
+    expect(okRes.status).toBe(200);
+    const okBody = (await okRes.json()) as {
+      granted: boolean;
+      creditsRemaining: number;
+      notified: boolean;
+    };
+    expect(okBody.granted).toBe(true);
+    expect(okBody.creditsRemaining).toBe(5);
+    expect(okBody.notified).toBe(true);
+    expect(linqSent[0]).toContain("5 full AI fit reports");
+
+    // Duplicate webhook with same session ID is idempotent (still 5 credits, not 10!)
+    const dupRes = await handleStripeWebhookPost(
+      new Request("http://localhost/api/webhooks/stripe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "stripe-signature": sig },
+        body: proPayload,
+      }),
+      { webhookSecret: TEST_STRIPE_SECRET, nowMs: BASE_NOW_MS + 1000 },
+    );
+    const dupBody = (await dupRes.json()) as { granted: boolean; creditsRemaining: number };
+    expect(dupBody.granted).toBe(false);
+    expect(dupBody.creditsRemaining).toBe(5);
+
+    // PRO command reports 5 credits left, and TIPS consumes 1 credit -> 4 left!
+    const sid = "linq:pro-user";
+    const proCheck = processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923001239999",
+      channel: "linq",
+      message: "PRO",
+    });
+    expect(proCheck.replies[0]).toContain("5 of 5");
+
+    processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923001239999",
+      channel: "linq",
+      message: "START",
+    });
+    processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923001239999",
+      channel: "linq",
+      message: "Sara, LUMS, Careem",
+    });
+    processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923001239999",
+      channel: "linq",
+      message: "SKILLS: Figma, UX research",
+    });
+    processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923001239999",
+      channel: "linq",
+      message: "https://careers.acme.com/jobs/123",
+    });
+    const proTips = processBrainMessage({
+      sessionId: sid,
+      seekerPhone: "+923001239999",
+      channel: "linq",
+      message: "TIPS",
+    });
+    expect(proTips.fitReport?.proUnlocked).toBe(true);
+    expect(proTips.proCredits).toBe(4);
+    expect(getProEntitlement("+923001239999").creditsRemaining).toBe(4);
+
+    // $49 Founding Partner Pilot checkout records paid partner in metrics
+    const partnerPayload = JSON.stringify({
+      id: "evt_partner_1",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_partner_001",
+          amount_total: 4900,
+          metadata: { product: "founding_partner", company: "Nordic Cloud" },
+        },
+      },
+    });
+    const sigPartner = await computeStripeWebhookSignature(TEST_STRIPE_SECRET, ts, partnerPayload);
+    const partnerRes = await handleStripeWebhookPost(
+      new Request("http://localhost/api/webhooks/stripe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "stripe-signature": sigPartner },
+        body: partnerPayload,
+      }),
+      { webhookSecret: TEST_STRIPE_SECRET, nowMs: BASE_NOW_MS },
+    );
+    expect(partnerRes.status).toBe(200);
+
+    const metrics = (await (await handleMetricsGet()).json()) as {
+      metrics: { proUsers: number; paidFoundingPartners: number };
+    };
+    expect(metrics.metrics.proUsers).toBe(1);
+    expect(metrics.metrics.paidFoundingPartners).toBe(1);
+  });
+
+  it("awards privacy-safe Connector Badges (Founding Connector, First Vouch, Fast Responder) on GET /api/badges", async () => {
+    const reg = registerReferrer(
+      {
+        name: "Secret Insider Name",
+        email: "insider@nordiccloud.io",
+        company: "Nordic Cloud",
+        schools: "BME",
+        phone: "+36305559999",
+      },
+      BASE_NOW_MS,
+    );
+    if (!reg.ok) throw new Error("setup failed");
+    verifyReferrerWorkEmail(reg.referrer.id, reg.referrer.verifyCode, BASE_NOW_MS + 500);
+
+    createReferralRequest({
+      seekerSessionId: "s-badge",
+      seekerName: "Zoltan",
+      seekerSchool: "BME",
+      seekerEmployer: "Careem",
+      referrer: reg.referrer,
+      jobTitle: "Backend Engineer",
+      jobCompany: "Nordic Cloud",
+      fitPercent: 85,
+      strengths: ["Node.js", "SQL"],
+      gaps: ["Scale"],
+      matchedBy: "school",
+      matchedValue: "BME",
+      nowMs: BASE_NOW_MS + 1000,
+    });
+    handleRealReferrerDecision({
+      referrerPhone: "+36305559999",
+      decision: "YES",
+      nowMs: BASE_NOW_MS + 61_000,
+    });
+
+    const res = await handleBadgesGet();
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    // Zero PII exposed on public badges leaderboard!
+    expect(text).not.toContain("Secret Insider Name");
+    expect(text).not.toContain("insider@nordiccloud.io");
+    expect(text).not.toContain("+36305559999");
+
+    const parsed = JSON.parse(text) as {
+      source: string;
+      leaderboard: { company: string; approvals: number; badges: { id: string }[] }[];
+    };
+    expect(parsed.source).toBe("live");
+    expect(parsed.leaderboard[0]?.company).toBe("Nordic Cloud");
+    expect(parsed.leaderboard[0]?.approvals).toBe(1);
+    const badgeIds = parsed.leaderboard[0]?.badges.map((b) => b.id) ?? [];
+    expect(badgeIds).toContain("founding_connector");
+    expect(badgeIds).toContain("first_vouch");
+    expect(badgeIds).toContain("fast_responder");
+  });
+});

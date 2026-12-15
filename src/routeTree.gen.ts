@@ -20,17 +20,20 @@ import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReferRouteImport } from './routes/refer'
 import { Route as StoryRouteImport } from './routes/story'
 import { Route as TryRouteImport } from './routes/try'
+import { Route as ApiBadgesRouteImport } from './routes/api/badges'
 import { Route as ApiBrainRouteImport } from './routes/api/brain'
 import { Route as ApiCompaniesRouteImport } from './routes/api/companies'
 import { Route as ApiFeedbackRouteImport } from './routes/api/feedback'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMetricsRouteImport } from './routes/api/metrics'
+import { Route as ApiProfileRouteImport } from './routes/api/profile'
 import { Route as ApiTurnsRouteImport } from './routes/api/turns'
 import { Route as ApiReferralsHandoffRouteImport } from './routes/api/referrals/handoff'
 import { Route as ApiReferralsSummaryRouteImport } from './routes/api/referrals/summary'
 import { Route as ApiReferrersIndexRouteImport } from './routes/api/referrers/index'
 import { Route as ApiReferrersVerifyRouteImport } from './routes/api/referrers/verify'
 import { Route as ApiWebhooksLinqRouteImport } from './routes/api/webhooks/linq'
+import { Route as ApiWebhooksStripeRouteImport } from './routes/api/webhooks/stripe'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -87,6 +90,11 @@ const TryRoute = TryRouteImport.update({
   path: '/try',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBadgesRoute = ApiBadgesRouteImport.update({
+  id: '/api/badges',
+  path: '/api/badges',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiBrainRoute = ApiBrainRouteImport.update({
   id: '/api/brain',
   path: '/api/brain',
@@ -110,6 +118,11 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
 const ApiMetricsRoute = ApiMetricsRouteImport.update({
   id: '/api/metrics',
   path: '/api/metrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiProfileRoute = ApiProfileRouteImport.update({
+  id: '/api/profile',
+  path: '/api/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTurnsRoute = ApiTurnsRouteImport.update({
@@ -142,6 +155,11 @@ const ApiWebhooksLinqRoute = ApiWebhooksLinqRouteImport.update({
   path: '/api/webhooks/linq',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksStripeRoute = ApiWebhooksStripeRouteImport.update({
+  id: '/api/webhooks/stripe',
+  path: '/api/webhooks/stripe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -155,16 +173,19 @@ export interface FileRoutesByFullPath {
   '/refer': typeof ReferRoute
   '/story': typeof StoryRoute
   '/try': typeof TryRoute
+  '/api/badges': typeof ApiBadgesRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/companies': typeof ApiCompaniesRoute
   '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/metrics': typeof ApiMetricsRoute
+  '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
+  '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
   '/api/referrers/': typeof ApiReferrersIndexRoute
 }
 export interface FileRoutesByTo {
@@ -179,16 +200,19 @@ export interface FileRoutesByTo {
   '/refer': typeof ReferRoute
   '/story': typeof StoryRoute
   '/try': typeof TryRoute
+  '/api/badges': typeof ApiBadgesRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/companies': typeof ApiCompaniesRoute
   '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/metrics': typeof ApiMetricsRoute
+  '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
+  '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
   '/api/referrers': typeof ApiReferrersIndexRoute
 }
 export interface FileRoutesById {
@@ -204,16 +228,19 @@ export interface FileRoutesById {
   '/refer': typeof ReferRoute
   '/story': typeof StoryRoute
   '/try': typeof TryRoute
+  '/api/badges': typeof ApiBadgesRoute
   '/api/brain': typeof ApiBrainRoute
   '/api/companies': typeof ApiCompaniesRoute
   '/api/feedback': typeof ApiFeedbackRoute
   '/api/health': typeof ApiHealthRoute
   '/api/metrics': typeof ApiMetricsRoute
+  '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
+  '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
   '/api/referrers/': typeof ApiReferrersIndexRoute
 }
 export interface FileRouteTypes {
@@ -230,16 +257,19 @@ export interface FileRouteTypes {
     | '/refer'
     | '/story'
     | '/try'
+    | '/api/badges'
     | '/api/brain'
     | '/api/companies'
     | '/api/feedback'
     | '/api/health'
     | '/api/metrics'
+    | '/api/profile'
     | '/api/turns'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
+    | '/api/webhooks/stripe'
     | '/api/referrers/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -254,16 +284,19 @@ export interface FileRouteTypes {
     | '/refer'
     | '/story'
     | '/try'
+    | '/api/badges'
     | '/api/brain'
     | '/api/companies'
     | '/api/feedback'
     | '/api/health'
     | '/api/metrics'
+    | '/api/profile'
     | '/api/turns'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
+    | '/api/webhooks/stripe'
     | '/api/referrers'
   id:
     | '__root__'
@@ -278,16 +311,19 @@ export interface FileRouteTypes {
     | '/refer'
     | '/story'
     | '/try'
+    | '/api/badges'
     | '/api/brain'
     | '/api/companies'
     | '/api/feedback'
     | '/api/health'
     | '/api/metrics'
+    | '/api/profile'
     | '/api/turns'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
+    | '/api/webhooks/stripe'
     | '/api/referrers/'
   fileRoutesById: FileRoutesById
 }
@@ -303,16 +339,19 @@ export interface RootRouteChildren {
   ReferRoute: typeof ReferRoute
   StoryRoute: typeof StoryRoute
   TryRoute: typeof TryRoute
+  ApiBadgesRoute: typeof ApiBadgesRoute
   ApiBrainRoute: typeof ApiBrainRoute
   ApiCompaniesRoute: typeof ApiCompaniesRoute
   ApiFeedbackRoute: typeof ApiFeedbackRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMetricsRoute: typeof ApiMetricsRoute
+  ApiProfileRoute: typeof ApiProfileRoute
   ApiTurnsRoute: typeof ApiTurnsRoute
   ApiReferralsHandoffRoute: typeof ApiReferralsHandoffRoute
   ApiReferralsSummaryRoute: typeof ApiReferralsSummaryRoute
   ApiReferrersVerifyRoute: typeof ApiReferrersVerifyRoute
   ApiWebhooksLinqRoute: typeof ApiWebhooksLinqRoute
+  ApiWebhooksStripeRoute: typeof ApiWebhooksStripeRoute
   ApiReferrersIndexRoute: typeof ApiReferrersIndexRoute
 }
 
@@ -395,6 +434,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/badges': {
+      id: '/api/badges'
+      path: '/api/badges'
+      fullPath: '/api/badges'
+      preLoaderRoute: typeof ApiBadgesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/brain': {
       id: '/api/brain'
       path: '/api/brain'
@@ -428,6 +474,13 @@ declare module '@tanstack/react-router' {
       path: '/api/metrics'
       fullPath: '/api/metrics'
       preLoaderRoute: typeof ApiMetricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/profile': {
+      id: '/api/profile'
+      path: '/api/profile'
+      fullPath: '/api/profile'
+      preLoaderRoute: typeof ApiProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/turns': {
@@ -472,6 +525,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWebhooksLinqRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/stripe': {
+      id: '/api/webhooks/stripe'
+      path: '/api/webhooks/stripe'
+      fullPath: '/api/webhooks/stripe'
+      preLoaderRoute: typeof ApiWebhooksStripeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -487,16 +547,19 @@ const rootRouteChildren: RootRouteChildren = {
   ReferRoute: ReferRoute,
   StoryRoute: StoryRoute,
   TryRoute: TryRoute,
+  ApiBadgesRoute: ApiBadgesRoute,
   ApiBrainRoute: ApiBrainRoute,
   ApiCompaniesRoute: ApiCompaniesRoute,
   ApiFeedbackRoute: ApiFeedbackRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiMetricsRoute: ApiMetricsRoute,
+  ApiProfileRoute: ApiProfileRoute,
   ApiTurnsRoute: ApiTurnsRoute,
   ApiReferralsHandoffRoute: ApiReferralsHandoffRoute,
   ApiReferralsSummaryRoute: ApiReferralsSummaryRoute,
   ApiReferrersVerifyRoute: ApiReferrersVerifyRoute,
   ApiWebhooksLinqRoute: ApiWebhooksLinqRoute,
+  ApiWebhooksStripeRoute: ApiWebhooksStripeRoute,
   ApiReferrersIndexRoute: ApiReferrersIndexRoute,
 }
 export const routeTree = rootRouteImport

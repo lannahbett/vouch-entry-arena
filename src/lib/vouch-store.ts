@@ -88,6 +88,51 @@ export type UserFeedbackRecord = {
   createdAt: number;
 };
 
+export type SeekerStoredProfile = {
+  /** Normalized E.164 phone or sessionId linking web profile to text conversations. */
+  key: string;
+  name?: string;
+  schools: string[];
+  employers: string[];
+  skills: string[];
+  cvSummary?: string;
+  cvFileName?: string;
+  updatedAt: number;
+};
+
+export type ProEntitlementRecord = {
+  key: string;
+  creditsRemaining: number;
+  totalPurchased: number;
+  stripeSessionIds: string[];
+  updatedAt: number;
+};
+
+export type PaidPartnerRecord = {
+  id: string;
+  companyName: string;
+  stripeSessionId: string;
+  paidAt: number;
+};
+
+export type ConnectorBadgeId =
+  "founding_connector" | "first_vouch" | "door_opener" | "recruiter_ally" | "fast_responder";
+
+export type ConnectorBadge = {
+  id: ConnectorBadgeId;
+  label: string;
+  description: string;
+};
+
+export type ConnectorLeaderboardEntry = {
+  alias: string;
+  company: string;
+  verificationMethod: VerificationMethod;
+  approvals: number;
+  flags: number;
+  badges: ConnectorBadge[];
+};
+
 export type PitchMetrics = {
   seekersOnboarded: number;
   verifiedReferrers: number;
@@ -104,6 +149,9 @@ export type PitchMetrics = {
   medianReplyTimeSeconds: number | null;
   pilotLeads: number;
   feedbackNotes: number;
+  proUsers: number;
+  paidFoundingPartners: number;
+  badgesAwarded: number;
   byCompanyDomain: Record<
     string,
     {
@@ -126,6 +174,9 @@ const referralRequests = new Map<string, ReferralRequestRecord>();
 const onboardedSeekerIds = new Set<string>();
 const pilotLeads: PilotLeadRecord[] = [];
 const userFeedbackList: UserFeedbackRecord[] = [];
+const seekerProfiles = new Map<string, SeekerStoredProfile>();
+const proEntitlements = new Map<string, ProEntitlementRecord>();
+const paidPartners: PaidPartnerRecord[] = [];
 
 export function normalizePhone(raw: string): string {
   const trimmed = raw.trim();
@@ -415,6 +466,8 @@ export function findVerifiedReferrerMatch(params: {
   companyDomainHint?: string;
   seekerSchool: string;
   seekerEmployer: string;
+  extraSchools?: string[];
+  extraEmployers?: string[];
   excludeReferrerIds?: string[];
 }): {
   referrer: ReferrerRecord;
@@ -423,8 +476,16 @@ export function findVerifiedReferrerMatch(params: {
 } | null {
   const targetCompany = params.companyName.trim().toLowerCase();
   const targetDomain = params.companyDomainHint?.trim().toLowerCase() ?? "";
-  const schoolNorm = params.seekerSchool.trim().toLowerCase();
-  const employerNorm = params.seekerEmployer.trim().toLowerCase();
+  const schoolNorms = new Set(
+    [params.seekerSchool, ...(params.extraSchools ?? [])]
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const employerNorms = new Set(
+    [params.seekerEmployer, ...(params.extraEmployers ?? [])]
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  );
   const excluded = new Set(params.excludeReferrerIds ?? []);
 
   for (const ref of referrers.values()) {
@@ -438,16 +499,17 @@ export function findVerifiedReferrerMatch(params: {
       refCompany.includes(targetCompany) ||
       targetCompany.includes(refCompany) ||
       (targetDomain.length > 0 &&
+        !ref.companyDomain.startsWith("linkedin:") &&
         (targetDomain === ref.companyDomain || targetDomain.endsWith(`.${ref.companyDomain}`)));
 
     if (!companyMatches) continue;
 
-    const schoolHit = ref.schools.find((s) => s.trim().toLowerCase() === schoolNorm);
+    const schoolHit = ref.schools.find((s) => schoolNorms.has(s.trim().toLowerCase()));
     if (schoolHit) {
       return { referrer: ref, matchedBy: "school", matchedValue: schoolHit };
     }
 
-    const empHit = ref.pastEmployers.find((e) => e.trim().toLowerCase() === employerNorm);
+    const empHit = ref.pastEmployers.find((e) => employerNorms.has(e.trim().toLowerCase()));
     if (empHit) {
       return { referrer: ref, matchedBy: "employer", matchedValue: empHit };
     }
@@ -847,6 +909,9 @@ export function getPitchMetrics(): PitchMetrics {
         : Math.round(((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2);
   }
 
+  const leaderboard = getConnectorLeaderboard(100);
+  const badgesAwarded = leaderboard.reduce((acc, entry) => acc + entry.badges.length, 0);
+
   return {
     seekersOnboarded: onboardedSeekerIds.size,
     verifiedReferrers: verifiedCount,
@@ -858,8 +923,253 @@ export function getPitchMetrics(): PitchMetrics {
     medianReplyTimeSeconds,
     pilotLeads: pilotLeads.length,
     feedbackNotes: userFeedbackList.length,
+    proUsers: proEntitlements.size,
+    paidFoundingPartners: paidPartners.length,
+    badgesAwarded,
     byCompanyDomain,
   };
+}
+
+/* ---------- v0.5 Seeker Profiles, Pro Fit Pack Entitlements, Paid Partners & Connector Badges ---------- */
+
+function normalizeProfileKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  // Normalize phone-like keys to E.164 so web /profile & Linq texts share the same key
+  if (/^[+\d][\d\s()-]{6,20}$/.test(trimmed)) {
+    const phone = normalizePhone(trimmed);
+    if (phone) return phone;
+  }
+  return trimmed.toLowerCase().slice(0, 120);
+}
+
+function mergeUniqueTags(existing: string[], incoming: string[], max = 20): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of [...existing, ...incoming]) {
+    const clean = item.trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(clean);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function upsertSeekerProfile(params: {
+  key: string;
+  name?: string;
+  schools?: string | string[];
+  employers?: string | string[];
+  skills?: string | string[];
+  cvSummary?: string;
+  cvFileName?: string;
+  replace?: boolean;
+}): SeekerStoredProfile | null {
+  const key = normalizeProfileKey(params.key);
+  if (!key) return null;
+  const prev = seekerProfiles.get(key);
+  const nextSchools = splitTags(params.schools);
+  const nextEmployers = splitTags(params.employers);
+  const nextSkills = splitTags(params.skills);
+
+  const record: SeekerStoredProfile = {
+    key,
+    schools: params.replace ? nextSchools : mergeUniqueTags(prev?.schools ?? [], nextSchools, 12),
+    employers: params.replace
+      ? nextEmployers
+      : mergeUniqueTags(prev?.employers ?? [], nextEmployers, 12),
+    skills: params.replace ? nextSkills : mergeUniqueTags(prev?.skills ?? [], nextSkills, 20),
+    updatedAt: Date.now(),
+  };
+
+  const name = params.name?.trim() || prev?.name;
+  if (name) record.name = name;
+
+  const cvSummary =
+    params.cvSummary !== undefined ? params.cvSummary.trim().slice(0, 4000) : prev?.cvSummary;
+  if (cvSummary) record.cvSummary = cvSummary;
+
+  const cvFileName =
+    params.cvFileName !== undefined ? params.cvFileName.trim().slice(0, 160) : prev?.cvFileName;
+  if (cvFileName) record.cvFileName = cvFileName;
+
+  seekerProfiles.set(key, record);
+  return record;
+}
+
+export function getSeekerProfile(rawKey: string | undefined): SeekerStoredProfile | undefined {
+  if (!rawKey) return undefined;
+  const key = normalizeProfileKey(rawKey);
+  if (!key) return undefined;
+  return seekerProfiles.get(key);
+}
+
+export function deleteSeekerProfile(rawKey: string | undefined): boolean {
+  if (!rawKey) return false;
+  const key = normalizeProfileKey(rawKey);
+  if (!key) return false;
+  const deletedProfile = seekerProfiles.delete(key);
+  const deletedPro = proEntitlements.delete(key);
+  return deletedProfile || deletedPro;
+}
+
+export function grantProFitCredits(params: {
+  key: string;
+  credits?: number;
+  stripeSessionId?: string;
+  nowMs?: number;
+}): { granted: boolean; record: ProEntitlementRecord } | null {
+  const key = normalizeProfileKey(params.key);
+  if (!key) return null;
+  const credits = Math.max(1, Math.min(params.credits ?? 5, 50));
+  const now = params.nowMs ?? Date.now();
+  const existing = proEntitlements.get(key);
+
+  if (
+    existing &&
+    params.stripeSessionId &&
+    existing.stripeSessionIds.includes(params.stripeSessionId)
+  ) {
+    return { granted: false, record: existing };
+  }
+
+  const record: ProEntitlementRecord = {
+    key,
+    creditsRemaining: (existing?.creditsRemaining ?? 0) + credits,
+    totalPurchased: (existing?.totalPurchased ?? 0) + credits,
+    stripeSessionIds: params.stripeSessionId
+      ? [...(existing?.stripeSessionIds ?? []), params.stripeSessionId]
+      : [...(existing?.stripeSessionIds ?? [])],
+    updatedAt: now,
+  };
+  proEntitlements.set(key, record);
+  return { granted: true, record };
+}
+
+export function getProEntitlement(rawKey: string | undefined): {
+  active: boolean;
+  creditsRemaining: number;
+  totalPurchased: number;
+} {
+  if (!rawKey) return { active: false, creditsRemaining: 0, totalPurchased: 0 };
+  const key = normalizeProfileKey(rawKey);
+  const rec = key ? proEntitlements.get(key) : undefined;
+  if (!rec) return { active: false, creditsRemaining: 0, totalPurchased: 0 };
+  return {
+    active: rec.creditsRemaining > 0,
+    creditsRemaining: rec.creditsRemaining,
+    totalPurchased: rec.totalPurchased,
+  };
+}
+
+export function consumeProFitCredit(rawKey: string | undefined): {
+  consumed: boolean;
+  creditsRemaining: number;
+} {
+  if (!rawKey) return { consumed: false, creditsRemaining: 0 };
+  const key = normalizeProfileKey(rawKey);
+  const rec = key ? proEntitlements.get(key) : undefined;
+  if (!rec || rec.creditsRemaining <= 0) {
+    return { consumed: false, creditsRemaining: 0 };
+  }
+  rec.creditsRemaining -= 1;
+  rec.updatedAt = Date.now();
+  return { consumed: true, creditsRemaining: rec.creditsRemaining };
+}
+
+export function recordPaidFoundingPartner(params: {
+  companyName: string;
+  stripeSessionId: string;
+  nowMs?: number;
+}): { recorded: boolean; partner: PaidPartnerRecord } {
+  const existing = paidPartners.find((p) => p.stripeSessionId === params.stripeSessionId);
+  if (existing) return { recorded: false, partner: existing };
+  const partner: PaidPartnerRecord = {
+    id: crypto.randomUUID(),
+    companyName: params.companyName.trim().slice(0, 120) || "Founding Partner",
+    stripeSessionId: params.stripeSessionId,
+    paidAt: params.nowMs ?? Date.now(),
+  };
+  paidPartners.push(partner);
+  return { recorded: true, partner };
+}
+
+export function getPaidFoundingPartners(): PaidPartnerRecord[] {
+  return [...paidPartners];
+}
+
+const BADGE_META: Record<ConnectorBadgeId, { label: string; description: string }> = {
+  founding_connector: {
+    label: "Founding Connector",
+    description: "Verified early insider helping open doors during launch",
+  },
+  first_vouch: {
+    label: "First Vouch",
+    description: "Agreed to refer at least 1 matched candidate",
+  },
+  door_opener: {
+    label: "Door Opener",
+    description: "Agreed to refer 3 or more matched candidates",
+  },
+  recruiter_ally: {
+    label: "Recruiter Ally",
+    description: "Flagged a strong candidate to their recruiting team",
+  },
+  fast_responder: {
+    label: "Fast Responder",
+    description: "Typically replies to referral requests within 6 hours",
+  },
+};
+
+/**
+ * Privacy-safe Connector Badges & Leaderboard (zero names, emails, phones, or LinkedIn URLs).
+ */
+export function getConnectorLeaderboard(limit = 10): ConnectorLeaderboardEntry[] {
+  const entries: ConnectorLeaderboardEntry[] = [];
+  for (const ref of referrers.values()) {
+    if (!ref.verified || ref.optedOut) continue;
+
+    let approvals = 0;
+    let flags = 0;
+    const replyTimesSec: number[] = [];
+    for (const req of referralRequests.values()) {
+      if (req.referrerId !== ref.id) continue;
+      if (req.status === "approved") approvals += 1;
+      if (req.status === "flagged") flags += 1;
+      if (req.repliedAt !== undefined && req.repliedAt >= req.createdAt) {
+        replyTimesSec.push((req.repliedAt - req.createdAt) / 1000);
+      }
+    }
+
+    const badgeIds: ConnectorBadgeId[] = ["founding_connector"];
+    if (approvals >= 1) badgeIds.push("first_vouch");
+    if (approvals >= 3) badgeIds.push("door_opener");
+    if (flags >= 1) badgeIds.push("recruiter_ally");
+    if (replyTimesSec.length > 0) {
+      const avgSec = replyTimesSec.reduce((a, b) => a + b, 0) / replyTimesSec.length;
+      if (avgSec <= 6 * 3600) badgeIds.push("fast_responder");
+    }
+
+    entries.push({
+      alias: `Verified ${ref.company} Insider`,
+      company: ref.company,
+      verificationMethod: ref.verificationMethod,
+      approvals,
+      flags,
+      badges: badgeIds.map((id) => ({ id, ...BADGE_META[id] })),
+    });
+  }
+
+  entries.sort((a, b) => {
+    const scoreA = a.approvals * 3 + a.flags * 2 + a.badges.length;
+    const scoreB = b.approvals * 3 + b.flags * 2 + b.badges.length;
+    return scoreB - scoreA;
+  });
+
+  return entries.slice(0, Math.max(1, Math.min(limit, 50)));
 }
 
 export function resetStoreForTests(): void {
@@ -868,6 +1178,9 @@ export function resetStoreForTests(): void {
   onboardedSeekerIds.clear();
   pilotLeads.length = 0;
   userFeedbackList.length = 0;
+  seekerProfiles.clear();
+  proEntitlements.clear();
+  paidPartners.length = 0;
 }
 
 /* ---------- Stateless signed verification tokens + durable snapshot persistence ---------- */
@@ -880,6 +1193,9 @@ type StoreSnapshot = {
   onboardedSeekerIds: string[];
   pilotLeads: PilotLeadRecord[];
   userFeedbackList?: UserFeedbackRecord[];
+  seekerProfiles?: SeekerStoredProfile[];
+  proEntitlements?: ProEntitlementRecord[];
+  paidPartners?: PaidPartnerRecord[];
 };
 
 function stripEmailForStorage(ref: ReferrerRecord): ReferrerRecord {
@@ -1064,6 +1380,34 @@ export async function hydrateVouchStore(): Promise<void> {
     }
   }
 
+  if (Array.isArray(snap.seekerProfiles)) {
+    for (const sp of snap.seekerProfiles) {
+      if (sp && typeof sp.key === "string") {
+        seekerProfiles.set(sp.key, sp);
+      }
+    }
+  }
+  if (Array.isArray(snap.proEntitlements)) {
+    for (const pe of snap.proEntitlements) {
+      if (pe && typeof pe.key === "string") {
+        proEntitlements.set(pe.key, pe);
+      }
+    }
+  }
+  if (Array.isArray(snap.paidPartners)) {
+    const existingPartners = new Set(paidPartners.map((p) => p.stripeSessionId));
+    for (const pp of snap.paidPartners) {
+      if (
+        pp &&
+        typeof pp.stripeSessionId === "string" &&
+        !existingPartners.has(pp.stripeSessionId)
+      ) {
+        paidPartners.push(pp);
+        existingPartners.add(pp.stripeSessionId);
+      }
+    }
+  }
+
   // Also scrub any in-memory leaked fixtures if present
   if (purgeLeakedTestFixturesFromStore()) {
     dirty = true;
@@ -1083,6 +1427,9 @@ export async function persistVouchStore(): Promise<boolean> {
     onboardedSeekerIds: Array.from(onboardedSeekerIds),
     pilotLeads: [...pilotLeads],
     userFeedbackList: [...userFeedbackList],
+    seekerProfiles: Array.from(seekerProfiles.values()),
+    proEntitlements: Array.from(proEntitlements.values()),
+    paidPartners: [...paidPartners],
   };
   return writePersistentJson(STORE_SNAPSHOT_KEY, snap);
 }
