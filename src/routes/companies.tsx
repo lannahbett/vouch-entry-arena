@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
+import { ConnectorBadge } from "@/components/connector-badge";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import {
   API,
   EMPLOYER_MODEL,
+  isFoundingConnector,
   REAL_COMPANIES,
   SAMPLE_COMPANIES,
   type ConnectorCompany,
@@ -77,6 +79,7 @@ function Companies() {
                   </span>
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">{c.industry}</p>
+                <div className="mt-4"><ConnectorBadge founding /></div>
               </article>
             ))}
           </div>
@@ -106,6 +109,7 @@ function Companies() {
             <p className="mt-1 text-sm text-muted-foreground">
               {c.industry} · {c.city}
             </p>
+            <div className="mt-4"><ConnectorBadge founding={isLive && isFoundingConnector(c.name)} sample={!isLive} /></div>
             <p
               className={`mt-3 inline-block rounded-full px-2.5 py-1 text-xs font-medium ${c.status === "active" ? "bg-accent/10 text-accent" : "bg-muted text-muted-foreground"}`}
             >
@@ -120,6 +124,7 @@ function Companies() {
           </article>
         ))}
       </div>
+      <p className="mt-5 text-xs text-muted-foreground">Founding Connector recognises our first real referrer sign-ups at Eaton and BT. It is not an employer endorsement, paid partnership or response-time rating.</p>
       <section
         id="employers"
         className="mt-16 scroll-mt-24 rounded-3xl bg-primary p-8 text-primary-foreground md:p-10"

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
 import { SampleBadge } from "@/components/sample-badge";
+import { ConnectorBadge } from "@/components/connector-badge";
 import { REFERRER_REPLIES, SAMPLE_REFERRER_TEXT } from "@/lib/vouch-data";
 
 type Choice = keyof typeof REFERRER_REPLIES;
@@ -15,6 +16,7 @@ export function InsiderPreview({ className = "" }: { className?: string }) {
           This is the exact kind of text an employee gets. No name, number or CV — just shared background and fit. Tap a reply to see what happens on both sides.
         </p>
         <div className="mt-4"><SampleBadge>Sample message — simulation, no real person</SampleBadge></div>
+        <div className="mt-3"><ConnectorBadge sample /></div>
         <div className="mt-6 flex flex-wrap gap-2">
           {(Object.keys(REFERRER_REPLIES) as Choice[]).map((c) => (
             <button

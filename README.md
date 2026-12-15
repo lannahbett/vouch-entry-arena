@@ -4,14 +4,17 @@
 
 **What Vouch does.** A seeker texts a job link. Vouch reads the role, estimates fit, finds a *verified* employee who shares a school or past employer, and sends them a short request. The employee replies **YES**, **FLAG** (forward to recruiter) or **NO**. Contact details and the CV stay private until YES.
 
-## Capabilities (v0.1)
+## Capabilities
 - Landing page with an iMessage **Text START** deep link
 - Connector companies list — where a referral is possible today
 - Browser simulator of the full conversation (for Android users and judges)
 - Redacted live mirror of the five latest turns (`GET /api/turns`, with sample fallback)
-- Referrer sign-up and optional seeker profile (previews)
+- Work-email and LinkedIn referrer sign-up; optional seeker profile preview
 - Public changelog, updated daily
 - FAQ page answering the questions seekers and referrers ask most, including exactly how a work email is used
+
+- v0.5 sample fit reports on Pricing and Try it: three strengths, two improvement areas, one CV suggestion
+- Clearly labelled Pro Fit Pack purchase preview and Founding Connector recognition
 
 ## Architecture
 ```text
@@ -31,5 +34,6 @@ bunx vitest run  # tests
 Secrets (Linq key, `MS_INGEST_KEY`) are stored as server-side secrets, never in code.
 
 ## Limitations
-- v0.1 uses clearly labelled sample companies, referrers and conversations.
-- Real texting requires an iPhone (iMessage); others use the web simulator.
+- Sample companies, conversations and v0.5 fit reports are labelled simulations; sample scores are illustrative, not hiring probabilities.
+- Pro purchase preview does not accept payments or unlock paid coaching; live checkout and full AI reports require integration with the backend.
+- Real texting uses Linq SMS/iMessage; the browser simulator offers a no-phone alternative.

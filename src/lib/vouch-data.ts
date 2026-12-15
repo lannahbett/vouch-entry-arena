@@ -99,6 +99,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.5",
+    date: "December 15, 2026 (front-end preview)",
+    title: "Smarter Fit",
+    items: [
+      "Sample fit report on Pricing and Try it: three strengths, two improvement areas and one actionable CV suggestion.",
+      "One-tap sample TIPS preview in the browser, with clearly labelled illustrative coaching and no real messages sent.",
+      "Founding Connector recognition for our first real sign-ups at Eaton and BT, plus a sample insider badge preview.",
+      "Pro Fit Pack purchase preview explains the $5 one-time pack for five jobs; live checkout and full AI reports await backend integration. Referrals stay free.",
+    ],
+  },
+  {
     version: "v0.4.1",
     date: "December 15, 2026",
     title: "Zero-Retention Privacy & LinkedIn",
@@ -289,7 +300,7 @@ export function simulateReply(
         return {
           state,
           replies: [
-            "Tip: add one B2B project to your CV — even a case study — and mention the outcome in numbers. Reply ASK when you're ready.",
+            sampleFitTips(),
           ],
         };
       }
@@ -645,3 +656,42 @@ export const FAQ: FaqGroup[] = [
     ],
   },
 ];
+
+
+/* ---------- v0.5: illustrative coaching, never a real assessment ---------- */
+export const SAMPLE_FIT_REPORT = {
+  candidate: "Sara",
+  role: "Product Designer at Acme",
+  score: 82,
+  strengths: [
+    { title: "Design tooling", detail: "The sample profile includes Figma, a tool used in this example role." },
+    { title: "Research foundation", detail: "UX research experience supports understanding customer needs." },
+    { title: "Relevant product context", detail: "The sample Careem background offers a starting point for discussing product decisions." },
+  ],
+  improvements: [
+    { title: "Show B2B depth", detail: "Add a relevant case study showing how you designed for business users." },
+    { title: "Make outcomes concrete", detail: "Explain what changed after your design shipped, using only results you can substantiate." },
+  ],
+  cvSuggestion: {
+    before: "Worked on a redesign of the onboarding flow.",
+    after: "Redesigned the onboarding flow in Figma, using UX research to identify friction and document the resulting design decisions.",
+    action: "Replace a vague task with the tools, research and decisions you actually contributed. Add a measured outcome only if you have evidence.",
+  },
+};
+
+export function sampleFitTips(): string {
+  const report = SAMPLE_FIT_REPORT;
+  return [
+    `Sample TIPS — ${report.role}. Illustrative only, not an assessment of your CV.`,
+    `3 strengths:\n${report.strengths.map((s) => `• ${s.title}: ${s.detail}`).join("\n")}`,
+    `2 improvement areas:\n${report.improvements.map((s) => `• ${s.title}: ${s.detail}`).join("\n")}`,
+    `1 CV suggestion:\n${report.cvSuggestion.after}\n${report.cvSuggestion.action}`,
+    "Referrals stay free. Pro coaching never changes referral matching. Reply ASK when you're ready.",
+  ].join("\n\n");
+}
+
+export function isFoundingConnector(company: string): boolean {
+  return REAL_COMPANIES.some((c) =>
+    [c.name, ...(c.aliases ?? [])].some((name) => name.toLowerCase() === company.trim().toLowerCase()),
+  );
+}

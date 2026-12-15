@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
+import { FitReportPreview } from "@/components/fit-report";
 import { PRICING, PRICING_FAQ, smsPilotHref } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/pricing")({
@@ -11,6 +12,8 @@ export const Route = createFileRoute("/pricing")({
       { property: "og:title", content: "Pricing — Vouch" },
       { property: "og:description", content: "Free for seekers. $5 AI Fit Pack. $49 Founding Partner Pilot for companies." },
       { property: "og:url", content: "https://vouch-entry-arena.lovable.app/pricing" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
     links: [{ rel: "canonical", href: "https://vouch-entry-arena.lovable.app/pricing" }],
   }),
@@ -45,6 +48,7 @@ function Pricing() {
           </article>
         ))}
       </div>
+      <FitReportPreview />
       <section className="mt-16">
         <h2 className="font-display text-3xl font-semibold">Questions</h2>
         <dl className="mt-6 grid gap-4 md:grid-cols-2">

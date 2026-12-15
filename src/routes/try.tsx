@@ -4,8 +4,9 @@ import { Send } from "lucide-react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
 import { InsiderPreview } from "@/components/insider-preview";
 import { ScanToText } from "@/components/scan-to-text";
+import { FitReport } from "@/components/fit-report";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
-import { API, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
+import { API, sampleFitTips, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/try")({
   head: () => ({
@@ -52,6 +53,7 @@ function TryPage() {
   const [sessionId, setSessionId] = useState<string>(() => newSessionId());
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState("");
+  const [showFitReport, setShowFitReport] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -103,6 +105,7 @@ function TryPage() {
   }
 
   function reset() {
+    setShowFitReport(false);
     setTurns([]);
     setState({ stage: "idle" });
     setBrainStage("idle");
@@ -133,6 +136,21 @@ function TryPage() {
                 {q}
               </button>
             ))}
+          </div>
+          <div className="mt-8 rounded-2xl border bg-card p-5">
+            <p className="text-xs font-medium uppercase tracking-wide text-accent">Smarter Fit · sample preview</p>
+            <h2 className="mt-1 font-display text-lg font-semibold">See what better preparation looks like</h2>
+            <p className="mt-2 text-sm text-muted-foreground">3 strengths, 2 improvement areas and 1 CV suggestion. This prewritten example uses Sara and an Acme role, not your personal details.</p>
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => {
+                setShowFitReport(true);
+                setTurns((prev) => [...prev, { from: "seeker", text: "Sample TIPS" }, { from: "vouch", text: sampleFitTips() }]);
+              }}
+              className="mt-4 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+            >Try sample TIPS</button>
+            <p className="mt-3 text-xs text-muted-foreground">No live command is sent and your conversation progress stays unchanged.</p>
           </div>
           <div className="mt-8 rounded-2xl border bg-card p-5">
             <p className="text-xs font-medium uppercase tracking-wide text-accent">Live in v0.4</p>
@@ -213,6 +231,7 @@ function TryPage() {
         </PhoneFrame>
       </div>
       <section className="mx-auto max-w-6xl px-5 pb-20">
+        {showFitReport && <div className="mb-12"><FitReport /></div>}
         <InsiderPreview />
       </section>
     </>
