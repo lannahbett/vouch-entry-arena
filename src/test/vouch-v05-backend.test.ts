@@ -568,4 +568,94 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
       { code: "PK", name: "Pakistan", count: 1 },
     ]);
   });
+
+  it("recognizes LinkedIn Jobs URLs (slug, numeric, ?currentJobId=) and extracts real titles from career slugs like Computacenter", async () => {
+    // 1. Computacenter career URL extracts exact role title from slug
+    const sid1 = "job-url-computacenter";
+    processBrainMessage({ sessionId: sid1, message: "START" });
+    processBrainMessage({ sessionId: sid1, message: "Sara, LUMS, Careem" });
+    const ccRes = processBrainMessage({
+      sessionId: sid1,
+      message:
+        "https://careers.computacenter.com/hu/offer/sales-order-management-specialist/1b9bf629-effe-4a4e-a39f-574fa2c7b9f3?showApplicationForm=false",
+    });
+    expect(ccRes.replies[0]).toContain("Sales Order Management Specialist at Computacenter.");
+
+    // 2. LinkedIn slug URL ("role-at-company-id") works instantly without even hitting network
+    const liSlugRes = processBrainMessage({
+      sessionId: sid1,
+      message:
+        "https://www.linkedin.com/jobs/view/sales-order-management-specialist-at-computacenter-4123456789/",
+    });
+    expect(liSlugRes.replies[0]).toContain("Sales Order Management Specialist at Computacenter.");
+
+    // 3. LinkedIn ?currentJobId= URL resolves company & role via public LinkedIn page title and matches real Eaton insider!
+    const eatonRef = registerReferrer(
+      {
+        verificationMethod: "linkedin",
+        name: "Eaton Insider",
+        linkedinUrl: "https://www.linkedin.com/in/eaton-li-test",
+        company: "Eaton",
+        schools: "LUMS",
+        phone: "+36305557777",
+      },
+      BASE_NOW_MS,
+    );
+    if (!eatonRef.ok) throw new Error("setup failed");
+
+    const mockLinkedInFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      expect(url).toBe("https://www.linkedin.com/jobs/view/4123456789/");
+      return new Response(
+        "<html><head><title>Eaton hiring Senior Product Manager in Budapest, Hungary | LinkedIn</title></head></html>",
+        { status: 200, headers: { "Content-Type": "text/html" } },
+      );
+    };
+
+    const liFetchRes = await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sid1,
+          message: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4123456789",
+        }),
+      }),
+      { fetchImpl: mockLinkedInFetch },
+    );
+    expect(liFetchRes.status).toBe(200);
+    const liFetchBody = (await liFetchRes.json()) as { stage: string; replies: string[] };
+    expect(liFetchBody.stage).toBe("awaiting_ask");
+    expect(liFetchBody.replies[0]).toContain("Senior Product Manager at Eaton.");
+    expect(liFetchBody.replies[1]).toContain("verified Eaton employee");
+
+    // 4. LinkedIn auth-walled numeric URL gives a clear LinkedIn prompt and keeps URL when seeker replies role + company
+    const blockedFetch: typeof fetch = async () =>
+      new Response("<html><head><title>Sign In | LinkedIn</title></head></html>", { status: 200 });
+    const sid2 = "job-url-li-wall";
+    processBrainMessage({ sessionId: sid2, message: "START" });
+    processBrainMessage({ sessionId: sid2, message: "Sara, LUMS, Careem" });
+    const wallRes = await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sid2,
+          message: "https://www.linkedin.com/jobs/view/9988776655/",
+        }),
+      }),
+      { fetchImpl: blockedFetch },
+    );
+    const wallBody = (await wallRes.json()) as { stage: string; replies: string[] };
+    expect(wallBody.stage).toBe("awaiting_paste");
+    expect(wallBody.replies[0]).toContain("I got your LinkedIn job link!");
+
+    const followUp = processBrainMessage({
+      sessionId: sid2,
+      message: "Product Manager at Eaton",
+    });
+    expect(followUp.stage).toBe("awaiting_ask");
+    expect(followUp.replies[0]).toContain("Product Manager at Eaton.");
+  });
 });

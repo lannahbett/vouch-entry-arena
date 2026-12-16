@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { detectReferrerDecisionIntent } from "@/lib/freetext-parser";
+import { detectReferrerDecisionIntent, extractFirstUrl } from "@/lib/freetext-parser";
+import { resolveJobMetadataFromUrl, type ResolvedJobMetadata } from "@/lib/job-resolver";
 import { parseLinqWebhookPayload, sendLinqReply, verifyLinqWebhookSignature } from "@/lib/linq";
 import { getServerEnv, hasServerEnv } from "@/lib/server-env";
 import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
@@ -194,7 +195,17 @@ export async function handleLinqWebhookPost(
     : `chat_${parsed.chatId ?? parsed.eventId}`;
 
   const sessionId = `linq:${senderKey}`;
-  await Promise.all([hydrateBrainSession(sessionId), hydrateRedactedTurns()]);
+  const inlineUrl = extractFirstUrl(parsed.text);
+  const [, , jobMeta] = await Promise.all([
+    hydrateBrainSession(sessionId),
+    hydrateRedactedTurns(),
+    inlineUrl
+      ? resolveJobMetadataFromUrl(
+          inlineUrl,
+          deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : undefined,
+        )
+      : Promise.resolve<ResolvedJobMetadata>({}),
+  ]);
 
   const brainReq = {
     sessionId,
@@ -204,6 +215,9 @@ export async function handleLinqWebhookPost(
     messageId: parsed.eventId,
     ...(parsed.chatId ? { seekerChatId: parsed.chatId } : {}),
     ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
+    ...(jobMeta.title ? { resolvedJobTitle: jobMeta.title } : {}),
+    ...(jobMeta.company ? { resolvedJobCompany: jobMeta.company } : {}),
+    ...(jobMeta.blocked ? { resolvedJobBlocked: true } : {}),
   };
   const baseBrainResult = processBrainMessage(brainReq);
   const brainResult = baseBrainResult.duplicate

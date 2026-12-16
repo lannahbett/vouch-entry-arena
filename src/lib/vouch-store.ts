@@ -143,6 +143,7 @@ export type VisitorAnalytics = {
   uniqueVisitors: number;
   totalVisits: number;
   countries: CountryVisitCount[];
+  sources: Record<string, number>;
 };
 
 export type PitchMetrics = {
@@ -193,6 +194,7 @@ const proEntitlements = new Map<string, ProEntitlementRecord>();
 const paidPartners: PaidPartnerRecord[] = [];
 const visitorKeySet = new Set<string>();
 const visitorCountryCounts = new Map<string, number>();
+const visitorSourceCounts = new Map<string, number>();
 let totalSiteVisits = 0;
 
 export function normalizePhone(raw: string): string {
@@ -993,11 +995,25 @@ export function normalizeCountryCode(raw: string | null | undefined): string | n
   return code;
 }
 
+function normalizeVisitSource(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const clean = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 32);
+  return clean.length >= 2 ? clean : null;
+}
+
 /**
  * Records a privacy-safe site visit (deduplicated by hashed visitor key) and increments
- * the visitor's country counter from Cloudflare's cf-ipcountry header.
+ * the visitor's country counter from Cloudflare's cf-ipcountry header (plus optional ?ref= source tag).
  */
-export function recordSiteVisit(params: { visitorKey: string; countryCode?: string | null }): {
+export function recordSiteVisit(params: {
+  visitorKey: string;
+  countryCode?: string | null;
+  source?: string | null;
+}): {
   counted: boolean;
   analytics: VisitorAnalytics;
 } {
@@ -1023,6 +1039,9 @@ export function recordSiteVisit(params: { visitorKey: string; countryCode?: stri
     visitorCountryCounts.set(country, (visitorCountryCounts.get(country) ?? 0) + 1);
   }
 
+  const source = normalizeVisitSource(params.source) ?? "direct";
+  visitorSourceCounts.set(source, (visitorSourceCounts.get(source) ?? 0) + 1);
+
   return { counted: true, analytics: getVisitorAnalytics() };
 }
 
@@ -1035,10 +1054,16 @@ export function getVisitorAnalytics(): VisitorAnalytics {
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 
+  const sources: Record<string, number> = {};
+  for (const [src, count] of visitorSourceCounts.entries()) {
+    sources[src] = count;
+  }
+
   return {
     uniqueVisitors: visitorKeySet.size,
     totalVisits: Math.max(totalSiteVisits, visitorKeySet.size),
     countries,
+    sources,
   };
 }
 
@@ -1295,6 +1320,7 @@ export function resetStoreForTests(): void {
   paidPartners.length = 0;
   visitorKeySet.clear();
   visitorCountryCounts.clear();
+  visitorSourceCounts.clear();
   totalSiteVisits = 0;
 }
 
@@ -1306,6 +1332,7 @@ type PersistedVisitorData = {
   visitorKeys: string[];
   totalVisits: number;
   countryCounts: Record<string, number>;
+  sourceCounts?: Record<string, number>;
 };
 
 type StoreSnapshot = {
@@ -1552,6 +1579,14 @@ export async function hydrateVouchStore(): Promise<void> {
         }
       }
     }
+    if (snap.visitors.sourceCounts && typeof snap.visitors.sourceCounts === "object") {
+      for (const [src, count] of Object.entries(snap.visitors.sourceCounts)) {
+        const norm = normalizeVisitSource(src);
+        if (norm && typeof count === "number" && count > (visitorSourceCounts.get(norm) ?? 0)) {
+          visitorSourceCounts.set(norm, count);
+        }
+      }
+    }
   }
 
   // Also scrub any in-memory leaked fixtures if present
@@ -1570,6 +1605,10 @@ export async function persistVouchStore(): Promise<boolean> {
   for (const [code, count] of visitorCountryCounts.entries()) {
     countryCounts[code] = count;
   }
+  const sourceCounts: Record<string, number> = {};
+  for (const [src, count] of visitorSourceCounts.entries()) {
+    sourceCounts[src] = count;
+  }
   const snap: StoreSnapshot = {
     // Zero-retention guarantee: raw work emails are never persisted to Upstash/KV
     referrers: Array.from(referrers.values()).map(stripEmailForStorage),
@@ -1584,6 +1623,7 @@ export async function persistVouchStore(): Promise<boolean> {
       visitorKeys: Array.from(visitorKeySet).slice(-MAX_VISITOR_KEYS),
       totalVisits: Math.max(totalSiteVisits, visitorKeySet.size),
       countryCounts,
+      sourceCounts,
     },
   };
   return writePersistentJson(STORE_SNAPSHOT_KEY, snap);

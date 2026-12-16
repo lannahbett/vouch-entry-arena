@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { extractFirstUrl } from "@/lib/freetext-parser";
+import { resolveJobMetadataFromUrl, type ResolvedJobMetadata } from "@/lib/job-resolver";
 import type { readPersistentJson, writePersistentJson } from "@/lib/persistent-store";
 import {
   enrichBrainResponseWithAI,
@@ -18,6 +20,7 @@ export async function handleBrainPost(
   deps?: {
     readJson?: typeof readPersistentJson;
     writeJson?: typeof writePersistentJson;
+    fetchImpl?: typeof fetch;
   },
 ): Promise<Response> {
   let body: unknown;
@@ -83,11 +86,22 @@ export async function handleBrainPost(
     req.seekerPhone = phone;
   }
 
-  await Promise.all([
+  const inlineUrl = extractFirstUrl(message);
+  const [, , , jobMeta] = await Promise.all([
     hydrateVouchStore(),
     hydrateBrainSession(sessionId, deps?.readJson),
     hydrateRedactedTurns(deps?.readJson),
+    inlineUrl
+      ? resolveJobMetadataFromUrl(
+          inlineUrl,
+          deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : undefined,
+        )
+      : Promise.resolve<ResolvedJobMetadata>({}),
   ]);
+
+  if (jobMeta.title) req.resolvedJobTitle = jobMeta.title;
+  if (jobMeta.company) req.resolvedJobCompany = jobMeta.company;
+  if (jobMeta.blocked) req.resolvedJobBlocked = true;
 
   const baseResult = processBrainMessage(req);
   const enriched = await enrichBrainResponseWithAI(req, baseResult);

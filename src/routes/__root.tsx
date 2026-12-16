@@ -146,11 +146,13 @@ function RootComponent() {
         typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
           ? crypto.randomUUID()
           : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const params = new URLSearchParams(window.location.search);
+      const source = params.get("ref") ?? params.get("utm_source") ?? "";
       window.sessionStorage.setItem(storageKey, visitorId);
       void fetch(API.visit, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visitorId }),
+        body: JSON.stringify({ visitorId, ...(source ? { source } : {}) }),
         keepalive: true,
       }).catch(() => {
         // Never disrupt user browsing if visit telemetry fails

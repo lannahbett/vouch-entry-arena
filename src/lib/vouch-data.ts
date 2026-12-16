@@ -103,6 +103,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.5.3",
+    date: "December 16, 2026",
+    title: "LinkedIn Job Links & Tester Sources",
+    fromFeedback: true,
+    items: [
+      "Full LinkedIn Jobs URL support: parses /jobs/view/<role>-at-<company>-<id>, numeric /jobs/view/<id>, and ?currentJobId=<id> links with automatic public page metadata lookup and clean login-wall fallback.",
+      "Improved career-page job title extraction (e.g. Computacenter and ATS slugs now read the real job title instead of a generic label).",
+      "Added optional ?ref= / ?utm_source= tester source tracking on /api/visit and /api/metrics so we can tell LinkedIn, HR network, and community testers apart.",
+    ],
+  },
+  {
     version: "v0.5.2",
     date: "December 15, 2026",
     title: "Live Traction & Website Feedback",

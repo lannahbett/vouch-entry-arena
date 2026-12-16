@@ -42,10 +42,16 @@ export async function handleVisitPost(
   }
 
   let clientVisitorId = "";
+  let source = "";
   try {
     const raw = (await request.json()) as Record<string, unknown>;
-    if (raw && typeof raw === "object" && typeof raw["visitorId"] === "string") {
-      clientVisitorId = raw["visitorId"].trim().slice(0, 80);
+    if (raw && typeof raw === "object") {
+      if (typeof raw["visitorId"] === "string") {
+        clientVisitorId = raw["visitorId"].trim().slice(0, 80);
+      }
+      if (typeof raw["source"] === "string") {
+        source = raw["source"].trim().slice(0, 32);
+      }
     }
   } catch {
     // Empty or non-JSON body is allowed
@@ -66,7 +72,7 @@ export async function handleVisitPost(
   const visitorKey = await computeDailyVisitorHash(seed, dayKey);
 
   await hydrateVouchStore();
-  const result = recordSiteVisit({ visitorKey, countryCode });
+  const result = recordSiteVisit({ visitorKey, countryCode, source });
   if (result.counted) {
     await persistVouchStore();
   }

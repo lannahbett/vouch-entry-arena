@@ -27,6 +27,7 @@ import {
   type RoleIntent,
   type SideQuestionKind,
 } from "./freetext-parser";
+import { extractTitleFromUrlPath, parseLinkedInJobUrl } from "./job-resolver";
 import { readPersistentJson, writePersistentJson } from "./persistent-store";
 import { getServerEnv } from "./server-env";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
@@ -99,6 +100,7 @@ export type BrainSession = {
   profile?: SeekerProfile;
   partialProfile?: PartialProfile;
   pendingJobText?: string;
+  pendingJobUrl?: string;
   job?: JobEvaluation;
   referralStatus?: "pending" | "approved" | "flagged" | "declined";
   reported?: boolean;
@@ -116,6 +118,7 @@ export type BrainRequest = {
   seekerChatId?: string;
   seekerPhone?: string;
   resolvedJobTitle?: string;
+  resolvedJobCompany?: string;
   resolvedJobBlocked?: boolean;
 };
 
@@ -428,6 +431,7 @@ function isSupportedJobUrl(raw: string): {
   validUrl: boolean;
   supported: boolean;
   blocked: boolean;
+  isLinkedIn?: boolean;
   host?: string;
   companyName?: string;
   titleGuess?: string;
@@ -448,6 +452,20 @@ function isSupportedJobUrl(raw: string): {
 
   if (fullLower.includes("blocked") || fullLower.includes("403")) {
     return { validUrl: true, supported: true, blocked: true, host };
+  }
+
+  // Dedicated LinkedIn Jobs handling (slug, numeric /jobs/view/<id>, ?currentJobId=<id>, lnkd.in)
+  const linkedIn = parseLinkedInJobUrl(parsed);
+  if (linkedIn.isLinkedInJob || host === "lnkd.in") {
+    return {
+      validUrl: true,
+      supported: true,
+      blocked: false,
+      isLinkedIn: true,
+      host,
+      companyName: linkedIn.companyGuess ?? "this company",
+      ...(linkedIn.titleGuess ? { titleGuess: linkedIn.titleGuess } : {}),
+    };
   }
 
   // Match live verified connector company domains first (skip synthetic linkedin: slugs)
@@ -535,6 +553,9 @@ function capitalizeWords(str: string): string {
 }
 
 function inferTitleFromPath(pathname: string, company: string): string {
+  const slugTitle = extractTitleFromUrlPath(pathname);
+  if (slugTitle) return slugTitle;
+
   const lower = pathname.toLowerCase();
   if (lower.includes("engineer") || lower.includes("swe") || lower.includes("backend")) {
     return "Software Engineer";
@@ -878,17 +899,6 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           "That doesn't look like a valid job link. Please send an https:// link from a company career page or approved job board.",
         ];
       }
-      if (
-        urlCheck.blocked ||
-        req.resolvedJobBlocked ||
-        !urlCheck.companyName ||
-        urlCheck.companyName === "this company"
-      ) {
-        session.stage = "awaiting_paste";
-        return [
-          "I couldn't open or read the company from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
-        ];
-      }
       if (!urlCheck.supported) {
         session.stage = "awaiting_paste";
         return [
@@ -896,13 +906,34 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         ];
       }
 
+      const resolvedCompany =
+        req.resolvedJobCompany?.trim() ||
+        (urlCheck.companyName && urlCheck.companyName !== "this company"
+          ? urlCheck.companyName
+          : undefined);
+      const resolvedTitle = req.resolvedJobTitle?.trim() || urlCheck.titleGuess || "Product Role";
+
+      if (urlCheck.blocked || (req.resolvedJobBlocked && !resolvedCompany) || !resolvedCompany) {
+        session.stage = "awaiting_paste";
+        session.pendingJobUrl = inlineUrl;
+        if (urlCheck.isLinkedIn) {
+          return [
+            "I got your LinkedIn job link! LinkedIn hid the role and company behind a login wall, so reply with just the role and company (for example: Sales Order Management Specialist at Computacenter) and I'll match you right away.",
+          ];
+        }
+        return [
+          "I couldn't open or read the company from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
+        ];
+      }
+
+      delete session.pendingJobUrl;
       const storedProfile = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
       const evaluation = evaluateJobAndMatch(
         profile,
-        urlCheck.companyName,
-        req.resolvedJobTitle ?? urlCheck.titleGuess ?? "Product Role",
+        resolvedCompany,
+        resolvedTitle,
         inlineUrl,
-        urlCheck.host,
+        urlCheck.isLinkedIn ? undefined : urlCheck.host,
         storedProfile,
       );
       session.job = evaluation;
@@ -935,11 +966,13 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     const pasted = extractFromPastedDescription(inputText);
     if (pasted) {
       const storedProfile = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
+      const savedUrl = session.pendingJobUrl;
+      delete session.pendingJobUrl;
       const evaluation = evaluateJobAndMatch(
         profile,
         pasted.company,
         pasted.title,
-        undefined,
+        savedUrl,
         undefined,
         storedProfile,
         inputText,
@@ -1006,6 +1039,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.profile;
     delete session.partialProfile;
     delete session.pendingJobText;
+    delete session.pendingJobUrl;
     delete session.job;
     delete session.referralStatus;
     delete session.optedOut;
