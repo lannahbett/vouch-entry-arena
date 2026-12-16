@@ -27,9 +27,12 @@ import {
   type RoleIntent,
   type SideQuestionKind,
 } from "./freetext-parser";
-import { extractTitleFromUrlPath, parseLinkedInJobUrl } from "./job-resolver";
+import {
+  deriveCompanyFromAtsHost,
+  extractTitleFromUrlPath,
+  parseLinkedInJobUrl,
+} from "./job-resolver";
 import { readPersistentJson, writePersistentJson } from "./persistent-store";
-import { getServerEnv } from "./server-env";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
 import {
   consumeProFitCredit,
@@ -81,6 +84,7 @@ export type JobEvaluation = {
   title: string;
   company: string;
   url?: string;
+  description?: string;
   fitPercent: number;
   strengths: string[];
   gaps: string[];
@@ -206,6 +210,15 @@ const APPROVED_JOB_BOARDS = [
   "wellfound.com",
   "workable.com",
   "myworkdayjobs.com",
+  "personio.de",
+  "personio.com",
+  "bamboohr.com",
+  "smartrecruiters.com",
+  "recruitee.com",
+  "teamtailor.com",
+  "breezy.hr",
+  "icims.com",
+  "jobvite.com",
 ];
 
 const MAX_SESSIONS = 500;
@@ -522,14 +535,18 @@ function isSupportedJobUrl(raw: string): {
     }
   }
 
-  // Derive company name from careers.<company>.com or job board slug
+  // Derive company name from ATS subdomain (Personio, BambooHR, Workday), careers.<company>.com, or board slug
   let derivedCompany = "this company";
-  if (isCareersSubdomain) {
+  const atsCompany = deriveCompanyFromAtsHost(host);
+  if (atsCompany) {
+    derivedCompany = atsCompany;
+  } else if (isCareersSubdomain) {
     const base = host.replace(/^(careers|jobs)\./, "").split(".")[0] ?? "";
     if (base) derivedCompany = capitalizeWords(base);
   } else {
     const firstSeg = parsed.pathname.split("/").filter(Boolean)[0] ?? "";
-    if (firstSeg && firstSeg !== "jobs" && firstSeg !== "view") {
+    const ignored = new Set(["job", "jobs", "view", "offer", "apply", "en", "de", "hu", "fr"]);
+    if (firstSeg && !ignored.has(firstSeg.toLowerCase()) && !/^\d+$/.test(firstSeg)) {
       derivedCompany = capitalizeWords(firstSeg.replace(/[-_]+/g, " "));
     }
   }
@@ -570,39 +587,139 @@ function inferTitleFromPath(pathname: string, company: string): string {
   return "Product Specialist";
 }
 
-function extractFromPastedDescription(text: string): {
+function deriveFallbackCompanyFromUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl) return undefined;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const ats = deriveCompanyFromAtsHost(host);
+    if (ats) return ats;
+    if (host.startsWith("careers.") || host.startsWith("jobs.")) {
+      const base = host.replace(/^(careers|jobs)\./, "").split(".")[0] ?? "";
+      if (base && base.length >= 2) return capitalizeWords(base.replace(/[-_]+/g, " "));
+    }
+    const base = host.split(".")[0] ?? "";
+    const genericHosts = new Set([
+      "linkedin",
+      "indeed",
+      "glassdoor",
+      "boards",
+      "job-boards",
+      "jobs",
+      "careers",
+      "apply",
+      "personio",
+    ]);
+    if (base && base.length >= 2 && !genericHosts.has(base)) {
+      return capitalizeWords(base.replace(/[-_]+/g, " "));
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function cleanPastedField(raw: string, maxLen: number): string {
+  return raw
+    .replace(/^[\s•\-*–—:]+/, "")
+    .replace(/[.,;:\-–—!?]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function extractFromPastedDescription(
+  text: string,
+  options?: { lenient?: boolean; fallbackCompany?: string },
+): {
   company: string;
   title: string;
 } | null {
   const trimmed = text.trim();
-  if (trimmed.length < 12) return null;
+  const minLen = options?.lenient ? 8 : 12;
+  if (trimmed.length < minLen) return null;
 
-  // Strip natural conversational lead-ins ("I want a referral for a Frontend Engineer role at Stripe")
-  const cleaned = trimmed
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const firstLine = lines[0] ?? trimmed;
+
+  // 1. Explicit labelled lines ("Role: ...", "Title: ...", "Company: ...", "Employer: ...")
+  const roleLabel = trimmed.match(/^(?:role|job\s*title|title|position)\s*[:\-–—]\s*(.+)$/im);
+  const companyLabel = trimmed.match(/^(?:company|employer|organization|org)\s*[:\-–—]\s*(.+)$/im);
+  if (roleLabel?.[1] && companyLabel?.[1]) {
+    const title = cleanPastedField(roleLabel[1], 72);
+    const company = cleanPastedField(companyLabel[1], 50);
+    if (title.length >= 2 && company.length >= 2) {
+      return { title, company };
+    }
+  }
+
+  // Strip natural conversational lead-ins on the first line ("I want a referral for a Frontend Engineer role at Stripe")
+  const cleanedFirstLine = firstLine
     .replace(
       /^(?:i\s+(?:want|would\s+like|need|'d\s+like)\s+(?:a\s+referral\s+for|to\s+apply\s+(?:for|to))\s+(?:a|an|the)?\s*|(?:looking|applying)\s+for\s+(?:a|an|the)?\s*)/i,
       "",
     )
     .trim();
 
-  // Check for "Role at Company" pattern
-  const atMatch = cleaned.match(
-    /^([A-Za-z][A-Za-z0-9 /&+-]{2,55}?)\s+(?:role\s+|position\s+|job\s+)?at\s+([A-Za-z][A-Za-z0-9 &.-]{1,40})/i,
+  // 2. "Role at Company" (with optional trailing " — description" or next lines)
+  const atMatch = cleanedFirstLine.match(
+    /^([A-Za-z][A-Za-z0-9 /&+().-]{2,65}?)\s+(?:role\s+|position\s+|job\s+)?at\s+([A-Za-z0-9][A-Za-z0-9 &.'-]{1,45}?)(?:\s*(?:[-–—|,:]|$))/i,
   );
-  if (atMatch && atMatch[1] && atMatch[2]) {
-    return {
-      title: atMatch[1].replace(/\s+(?:role|position|job)$/i, "").trim(),
-      company: atMatch[2].replace(/[.,;:\-–—!?]+$/, "").trim(),
-    };
+  if (atMatch?.[1] && atMatch[2]) {
+    const title = cleanPastedField(atMatch[1].replace(/\s+(?:role|position|job)$/i, ""), 72);
+    const company = cleanPastedField(atMatch[2], 50);
+    if (title.length >= 2 && company.length >= 2) {
+      return { title, company };
+    }
   }
 
-  // Check if any live verified or sample connector company name is mentioned
+  // 3. Separator format on line 1: "Role | Company", "Role — Company", "Role - Company", or "Role, Company"
+  const sepMatch = cleanedFirstLine.match(
+    /^([A-Za-z][A-Za-z0-9 /&+().]{2,65}?)\s*(?:\||—|–|\s-\s|,\s*)\s*([A-Za-z0-9][A-Za-z0-9 &.'-]{1,45}?)(?:\s*(?:\||—|–|\s-\s|:|$))/,
+  );
+  if (sepMatch?.[1] && sepMatch[2]) {
+    const left = cleanPastedField(sepMatch[1], 72);
+    const right = cleanPastedField(sepMatch[2], 50);
+    const rightWords = right.split(/\s+/).length;
+    if (left.length >= 3 && right.length >= 2 && rightWords <= 5) {
+      return { title: left, company: right };
+    }
+  }
+
+  // 4. Multi-line paste: Line 1 = Role, Line 2 = Company, Line 3+ = Job description
+  if (lines.length >= 2) {
+    const line1 = cleanPastedField(
+      (lines[0] ?? "").replace(/^(?:role|job\s*title|title|position)\s*[:\-–—]\s*/i, ""),
+      72,
+    );
+    const line2 = cleanPastedField(
+      (lines[1] ?? "").replace(/^(?:company|employer|organization)\s*[:\-–—]\s*/i, ""),
+      50,
+    );
+    if (
+      line1.length >= 3 &&
+      line1.length <= 72 &&
+      line2.length >= 2 &&
+      line2.length <= 45 &&
+      line2.split(/\s+/).length <= 5 &&
+      !/[.!?]/.test(line2)
+    ) {
+      return { title: line1, company: line2 };
+    }
+  }
+
+  // 5. Check if any live verified or sample connector company name is mentioned
   const lower = trimmed.toLowerCase();
   for (const c of getVerifiedConnectorCompanies()) {
     if (lower.includes(c.name.toLowerCase())) {
       return {
         company: c.name,
-        title: inferTitleFromPath(lower, c.name),
+        title: roleLabel?.[1]
+          ? cleanPastedField(roleLabel[1], 72)
+          : inferTitleFromPath(lower, c.name),
       };
     }
   }
@@ -610,9 +727,28 @@ function extractFromPastedDescription(text: string): {
     if (lower.includes(c.name.toLowerCase())) {
       return {
         company: c.name,
-        title: inferTitleFromPath(lower, c.name),
+        title: roleLabel?.[1]
+          ? cleanPastedField(roleLabel[1], 72)
+          : inferTitleFromPath(lower, c.name),
       };
     }
+  }
+
+  // 6. Lenient fallback in awaiting_paste: NEVER reject a pasted job description!
+  if (options?.lenient) {
+    const company =
+      (companyLabel?.[1] ? cleanPastedField(companyLabel[1], 50) : undefined) ??
+      options.fallbackCompany ??
+      "Target Company";
+    const candidateTitle = roleLabel?.[1]
+      ? cleanPastedField(roleLabel[1], 72)
+      : firstLine.length >= 4 && firstLine.length <= 72 && !firstLine.includes(".")
+        ? cleanPastedField(firstLine, 72)
+        : inferTitleFromPath(lower, company);
+    return {
+      title: candidateTitle || "Target Role",
+      company,
+    };
   }
 
   return null;
@@ -715,6 +851,9 @@ function evaluateJobAndMatch(
     fitReport,
   };
   if (url !== undefined) evaluation.url = url;
+  if (jobDescription && jobDescription.trim().length > 0) {
+    evaluation.description = jobDescription.trim().slice(0, 3000);
+  }
   if (matchedBy !== undefined) evaluation.matchedBy = matchedBy;
   if (matchedValue !== undefined) evaluation.matchedValue = matchedValue;
   if (referrerAlias !== undefined) evaluation.referrerAlias = referrerAlias;
@@ -901,8 +1040,9 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       }
       if (!urlCheck.supported) {
         session.stage = "awaiting_paste";
+        session.pendingJobUrl = inlineUrl;
         return [
-          "Vouch currently accepts job links from verified company career pages and approved job boards (like Greenhouse, Lever, Ashby, or LinkedIn). You can also paste the job title, company, and description here.",
+          "Vouch currently reads links from verified company career pages and common job boards (Greenhouse, Lever, Ashby, Personio, Workday, LinkedIn). You can paste the job title, company, and description right here and I'll run your fit check.",
         ];
       }
 
@@ -962,8 +1102,12 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       ];
     }
 
-    // Paste-the-description fallback
-    const pasted = extractFromPastedDescription(inputText);
+    // Paste-the-description fallback (lenient while in awaiting_paste so pasted role+company+description is always accepted)
+    const fallbackCompany = deriveFallbackCompanyFromUrl(session.pendingJobUrl);
+    const pasted = extractFromPastedDescription(inputText, {
+      lenient: session.stage === "awaiting_paste",
+      ...(fallbackCompany ? { fallbackCompany } : {}),
+    });
     if (pasted) {
       const storedProfile = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
       const savedUrl = session.pendingJobUrl;
@@ -1087,6 +1231,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         ...(saved?.cvSummary ? { cvSummary: saved.cvSummary } : {}),
         jobTitle: session.job.title,
         jobCompany: session.job.company,
+        ...(session.job.description ? { jobDescription: session.job.description } : {}),
         proUnlocked: proStatus.active,
       });
       session.job.fitReport = refreshedReport;
@@ -1114,7 +1259,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     ]);
   }
 
-  // v0.5 PRO command: check active 5-job Pro Fit Pack credits or share Stripe payment link
+  // v0.5.5 PRO command: show active credits if already granted; otherwise keep Pro coming soon (payments paused)
   if (isProCommand(text)) {
     const proStatus = getProEntitlement(seekerProfileKey);
     if (proStatus.active) {
@@ -1126,21 +1271,9 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       );
     }
 
-    const baseStripeLink = getServerEnv("STRIPE_PRO_PAYMENT_LINK");
-    if (baseStripeLink) {
-      const separator = baseStripeLink.includes("?") ? "&" : "?";
-      const checkoutUrl = `${baseStripeLink}${separator}client_reference_id=${encodeURIComponent(seekerProfileKey)}`;
-      return finish(
-        [
-          `Vouch Pro Fit Pack ($5 one-time, no subscription) unlocks 5 full AI fit reports, tailored CV rewrites, and deeper TIPS.\n\nCheckout: ${checkoutUrl}\n\nAs soon as Stripe confirms payment, your 5 Pro reports unlock automatically on this number. Referrals and matching are always free.`,
-        ],
-        { proCredits: 0 },
-      );
-    }
-
     return finish(
       [
-        `Vouch Pro Fit Pack ($5 one-time for 5 full AI fit reports, tailored CV bullet rewrites, and deeper TIPS) is almost ready — live Stripe checkout opens shortly at ${PUBLIC_ORIGIN}/pricing.\n\nMeanwhile, you can text "SKILLS: ..." and reply TIPS for a free Smarter Fit breakdown. Referrals and matching are always free.`,
+        `Vouch Pro is coming soon — right now all Smarter Fit CV reviews, TIPS, and referrals are 100% free!\n\nAttach your PDF CV here (or text "SKILLS: ...") and send any job link to get your full fit report.`,
       ],
       { proCredits: 0 },
     );
@@ -1436,6 +1569,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           ...(stored?.cvSummary ? { cvSummary: stored.cvSummary } : {}),
           jobTitle: session.job.title,
           jobCompany: session.job.company,
+          ...(session.job.description ? { jobDescription: session.job.description } : {}),
           proUnlocked: creditUse.consumed,
         });
         session.job.fitReport = report;
@@ -1480,6 +1614,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           ...(stored?.cvSummary ? { cvSummary: stored.cvSummary } : {}),
           jobTitle: session.job.title,
           jobCompany: session.job.company,
+          ...(session.job.description ? { jobDescription: session.job.description } : {}),
           proUnlocked: creditUse.consumed,
         });
         session.job.fitReport = report;
@@ -1682,6 +1817,7 @@ export async function enrichBrainResponseWithAI(
       ...(stored?.cvSummary ? { cvSummary: stored.cvSummary } : {}),
       jobTitle: session.job.title,
       jobCompany: session.job.company,
+      ...(session.job.description ? { jobDescription: session.job.description } : {}),
       proUnlocked: res.fitReport.proUnlocked,
     },
     deps,
@@ -1777,6 +1913,7 @@ export async function applyExtractedCvToSession(params: {
       session.job.url,
       undefined,
       saved ?? undefined,
+      session.job.description,
     );
     session.job = refreshedEval;
     if (refreshedEval.matchedBy && session.stage === "awaiting_job") {
@@ -1794,6 +1931,7 @@ export async function applyExtractedCvToSession(params: {
         ...(saved?.cvSummary ? { cvSummary: saved.cvSummary } : {}),
         jobTitle: session.job.title,
         jobCompany: session.job.company,
+        ...(session.job.description ? { jobDescription: session.job.description } : {}),
         proUnlocked: proStatus.active,
       },
       {

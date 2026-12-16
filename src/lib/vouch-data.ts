@@ -103,6 +103,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.5.5",
+    date: "December 16, 2026",
+    title: "Reliable Gemini PDF Reading, Personio & Paste Fix",
+    fromFeedback: true,
+    items: [
+      "Upgraded Gemini PDF CV reading & Smarter Fit to active Gemini Flash models (gemini-3.5-flash-lite with automatic fallback to gemini-3.8-flash / gemini-3.6-flash) using inline application/pdf data and server error logging.",
+      "Added a strict garbled-PDF safeguard: Vouch never parses compressed PDF metadata (such as ReportLab, Canva, or Word internal streams) as CV content — if AI reading is unavailable on a compressed PDF, Vouch cleanly asks you to paste your CV text or key skills instead.",
+      "Fixed the job-paste flow (awaiting_paste) and added direct support for Personio and common ATS boards (BambooHR, Recruitee, SmartRecruiters, Teamtailor): pasting a role, company, and description after any unsupported or blocked link now runs the fit check immediately.",
+      "Removed the paid PRO $5 upsell from fit reports while payments are paused — all Smarter Fit CV reviews, TIPS, and referrals stay free.",
+    ],
+  },
+  {
     version: "v0.5.4",
     date: "December 16, 2026",
     title: "Real PDF CV Review (iMessage & Web)",

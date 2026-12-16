@@ -107,6 +107,7 @@ export async function handleProfilePost(
   let extractedEmployers: string[] = [];
   let extractedSummary = "";
   let extractionSource: "ai_pdf" | "text_fallback" | undefined;
+  let modelUsed: string | undefined;
 
   if (cvPdfBase64) {
     const extracted = await extractCvFromBase64({
@@ -118,7 +119,12 @@ export async function handleProfilePost(
     });
     if (!extracted.ok) {
       return Response.json(
-        { ok: false, error: extracted.error },
+        {
+          ok: false,
+          error: extracted.error,
+          ...(extracted.needsPaste ? { needsPaste: true } : {}),
+          ...(extracted.aiError ? { aiError: extracted.aiError } : {}),
+        },
         { status: 400, headers: { "cache-control": "no-store" } },
       );
     }
@@ -127,6 +133,7 @@ export async function handleProfilePost(
     extractedEmployers = extracted.employers;
     extractedSummary = extracted.summary;
     extractionSource = extracted.source;
+    modelUsed = extracted.modelUsed;
   }
 
   const manualSchools =
@@ -180,6 +187,7 @@ export async function handleProfilePost(
       saved: true,
       cvExtracted: Boolean(cvPdfBase64),
       ...(extractionSource ? { extractionSource } : {}),
+      ...(modelUsed ? { modelUsed } : {}),
       extractedSkills,
       schoolsCount: saved.schools.length,
       employersCount: saved.employers.length,

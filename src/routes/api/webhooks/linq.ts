@@ -254,7 +254,9 @@ export async function handleLinqWebhookPost(
         sessionId,
         stage: "awaiting_job" as const,
         replies: [
-          `I received your attachment, but couldn't read it (${extracted.error}). Please send a PDF under 4 MB or text "SKILLS: ..." instead.`,
+          extracted.needsPaste
+            ? extracted.error
+            : `I received your attachment, but couldn't read it (${extracted.error}). Please send a PDF under 4 MB or text "SKILLS: ..." instead.`,
         ],
         simulation: false,
         privacyNotice: "Contact details remain private until a verified employee replies YES.",

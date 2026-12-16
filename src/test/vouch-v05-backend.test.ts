@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { generateSmartFitReport } from "@/lib/fit-engine";
+import { formatFitReportForText, generateSmartFitReport } from "@/lib/fit-engine";
 import { computeStandardWebhookSignature, parseLinqWebhookPayload } from "@/lib/linq";
 import {
   enrichBrainResponseWithAI,
@@ -840,5 +840,142 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     expect(linqRes.status).toBe(200);
     expect(repliesSent[0]).toContain("Got your CV (maya-cv.pdf)");
     expect(repliesSent[0]).toContain("SAP");
+  });
+
+  it("v0.5.5: blocks garbled ReportLab compressed PDF fallback, falls back across active Gemini models, accepts awaiting_paste + Personio links, and hides $5 PRO upsell", async () => {
+    // 1. Compressed ReportLab PDF without readable text NEVER leaks "ReportLab" or garbled text when Gemini fails
+    const compressedReportLabPdf =
+      "%PDF-1.4\n1 0 obj << /Producer (ReportLab PDF Library - www.reportlab.com) /Author (anonymous) /Filter /FlateDecode >> stream\nx\x9c\xed\xbd\x07\x60\x1cI\x96%&\x7f\x81\x92\nendstream endobj\n%%EOF";
+    const compressedBase64 = btoa(compressedReportLabPdf);
+
+    const failingGeminiFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ error: { message: "Model unavailable" } }), { status: 404 });
+
+    const garbledRes = await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: "v055-garbled",
+          cvPdfBase64: compressedBase64,
+          cvMimeType: "application/pdf",
+          cvFileName: "compressed-cv.pdf",
+        }),
+      }),
+      { aiApiKey: "test-key", fetchImpl: failingGeminiFetch },
+    );
+    expect(garbledRes.status).toBe(200);
+    const garbledBody = (await garbledRes.json()) as {
+      ok: boolean;
+      cvExtracted: boolean;
+      needsPaste?: boolean;
+      replies: string[];
+    };
+    expect(garbledBody.ok).toBe(true);
+    expect(garbledBody.cvExtracted).toBe(false);
+    expect(garbledBody.needsPaste).toBe(true);
+    expect(garbledBody.replies[0]).toContain("paste your CV text");
+    expect(JSON.stringify(garbledBody)).not.toContain("ReportLab");
+
+    // 2. Active Gemini model fallback: 1st model fails -> 2nd model succeeds with native application/pdf inlineData
+    const triedModels: string[] = [];
+    const fallbackGeminiFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      triedModels.push(url);
+      if (triedModels.length === 1) {
+        return new Response(JSON.stringify({ error: { message: "Not found" } }), { status: 404 });
+      }
+      expect(String(init?.body ?? "")).toContain('"mimeType":"application/pdf"');
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      summary:
+                        "Senior frontend engineer shipping React, TypeScript, Tailwind CSS, and Jest apps.",
+                      skills: ["React", "TypeScript", "Next.js", "Tailwind CSS", "Jest", "Figma"],
+                      schools: ["BME"],
+                      employers: ["Prezi"],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const aiPdfRes = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: "+36301112222",
+          cvPdfBase64: compressedBase64,
+          cvFileName: "word-export.pdf",
+        }),
+      }),
+      { apiKey: "test-key", fetchImpl: fallbackGeminiFetch },
+    );
+    expect(aiPdfRes.status).toBe(200);
+    const aiPdfBody = (await aiPdfRes.json()) as {
+      extractionSource: string;
+      modelUsed?: string;
+      extractedSkills: string[];
+    };
+    expect(triedModels.length).toBe(2);
+    expect(aiPdfBody.extractionSource).toBe("ai_pdf");
+    expect(aiPdfBody.modelUsed).toBe("gemini-3.8-flash");
+    expect(aiPdfBody.extractedSkills).toContain("Tailwind CSS");
+    expect(aiPdfBody.extractedSkills).toContain("Jest");
+
+    // 3. Personio job links & awaiting_paste multi-line role + company + description ALWAYS work (never "That doesn't look like a job link")
+    const sidPersonio = "v055-personio";
+    processBrainMessage({ sessionId: sidPersonio, message: "START" });
+    processBrainMessage({ sessionId: sidPersonio, message: "Sara, LUMS, Careem" });
+    const personioRes = processBrainMessage({
+      sessionId: sidPersonio,
+      message: "https://celonis.jobs.personio.de/job/1234567",
+    });
+    expect(personioRes.replies[0]).toContain("Celonis");
+    expect(personioRes.replies[0]).not.toContain("That doesn't look like a job link");
+
+    // Unsupported link enters awaiting_paste, then pasted Role + Company + Description runs fit check cleanly
+    const sidPaste = "v055-paste";
+    processBrainMessage({ sessionId: sidPaste, message: "START" });
+    processBrainMessage({ sessionId: sidPaste, message: "Sara, LUMS, Careem" });
+    const unsupported = processBrainMessage({
+      sessionId: sidPaste,
+      message: "https://example-custom-portal.invalid/openings/99",
+    });
+    expect(unsupported.stage).toBe("awaiting_paste");
+
+    const pastedJob = processBrainMessage({
+      sessionId: sidPaste,
+      message:
+        "Senior Frontend Engineer\nComputacenter\nWe are looking for a frontend engineer with React, TypeScript, Tailwind CSS, and Jest experience.",
+    });
+    expect(pastedJob.replies[0]).not.toContain("That doesn't look like a job link");
+    expect(pastedJob.replies[0]).toContain("Senior Frontend Engineer at Computacenter.");
+
+    // 4. Paid PRO $5 upsell is removed from fit reports and free PRO text replies
+    const tipsRes = processBrainMessage({ sessionId: sidPaste, message: "TIPS" });
+    expect(tipsRes.replies[0]).not.toContain("$5");
+    expect(tipsRes.replies[0]).not.toContain("Text PRO");
+    if (tipsRes.fitReport) {
+      const formatted = formatFitReportForText(tipsRes.fitReport);
+      expect(formatted).not.toContain("$5");
+      expect(formatted).not.toContain("Text PRO");
+    }
+
+    const freeProRes = processBrainMessage({ sessionId: "v055-free-pro", message: "PRO" });
+    expect(freeProRes.replies[0]).toContain("coming soon");
+    expect(freeProRes.replies[0]).not.toContain("$5");
   });
 });

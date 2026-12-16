@@ -107,8 +107,28 @@ export async function handleBrainPost(
     });
 
     if (!extracted.ok) {
+      if (extracted.needsPaste) {
+        return Response.json(
+          {
+            ok: true,
+            sessionId,
+            cvExtracted: false,
+            needsPaste: true,
+            ...(extracted.aiError ? { aiError: extracted.aiError } : {}),
+            replies: [extracted.error],
+            simulation: channel !== "linq",
+            privacyNotice:
+              "Your raw PDF is discarded right after reading. Contact details remain private until a verified employee replies YES.",
+          },
+          { status: 200, headers: { "cache-control": "no-store" } },
+        );
+      }
       return Response.json(
-        { ok: false, error: extracted.error },
+        {
+          ok: false,
+          error: extracted.error,
+          ...(extracted.aiError ? { aiError: extracted.aiError } : {}),
+        },
         { status: 400, headers: { "cache-control": "no-store" } },
       );
     }
@@ -138,6 +158,7 @@ export async function handleBrainPost(
         ...publicResult,
         cvExtracted: true,
         extractionSource: extracted.source,
+        ...(extracted.modelUsed ? { modelUsed: extracted.modelUsed } : {}),
         extractedSkills: extracted.skills,
       },
       { status: 200, headers: { "cache-control": "no-store" } },

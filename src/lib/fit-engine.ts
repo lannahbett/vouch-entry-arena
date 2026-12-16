@@ -9,6 +9,7 @@
  * 100% Web-standards only (Cloudflare Workers + Vite + Vitest compatible).
  */
 
+import { getGeminiModelCandidates, stripMarkdownJsonFences } from "./cv-reader";
 import { isTestRuntime } from "./persistent-store";
 import { getServerEnv } from "./server-env";
 
@@ -320,7 +321,7 @@ export async function generateSmartFitReport(
   }
 
   const doFetch = deps?.fetchImpl ?? fetch;
-  const timeoutMs = deps?.timeoutMs ?? 4500;
+  const timeoutMs = deps?.timeoutMs ?? 12_000;
   const prompt = [
     "You are Vouch's honest career fit analyst. Evaluate a candidate for a job using ONLY the provided facts.",
     "Never invent tools, years, or metrics not present in the candidate input.",
@@ -328,100 +329,115 @@ export async function generateSmartFitReport(
     '{"score": number (0-100), "strengths": [{"title": string, "detail": string}, ...3 items], "improvements": [{"title": string, "detail": string}, ...2 items], "cvSuggestion": {"before": string, "after": string, "action": string}}',
     "",
     `Job: ${input.jobTitle} at ${input.jobCompany}`,
-    input.jobDescription ? `Job details: ${input.jobDescription.slice(0, 800)}` : "",
+    input.jobDescription ? `Job details: ${input.jobDescription.slice(0, 1200)}` : "",
     `Candidate school: ${input.school}`,
     `Recent employer: ${input.employer}`,
     input.skills?.length ? `Skills: ${input.skills.join(", ")}` : "",
-    input.cvSummary ? `CV summary: ${input.cvSummary.slice(0, 1200)}` : "",
-    input.proUnlocked
-      ? "Tier: Vouch Pro Fit Pack (provide deeper, tailored CV rewrite and specific actionable coaching)."
-      : "Tier: Free basic check (keep concise).",
+    input.cvSummary ? `CV summary: ${input.cvSummary.slice(0, 1500)}` : "",
   ]
     .filter(Boolean)
     .join("\n");
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await doFetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.3,
+  const models = getGeminiModelCandidates();
+  for (const model of models) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await doFetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
           },
-        }),
-      },
-    );
-    if (!res.ok) return baseline;
-    const payload = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) return baseline;
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.3,
+            },
+          }),
+        },
+      );
+      if (!res.ok) {
+        const errSnippet = (await res.text().catch(() => "")).slice(0, 200);
+        console.error(
+          `[fit-engine] Gemini call failed (${model} HTTP ${res.status}): ${errSnippet}`,
+        );
+        if (res.status === 401) break;
+        continue;
+      }
+      const payload = (await res.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) continue;
 
-    const parsed = JSON.parse(rawText) as Record<string, unknown>;
-    const scoreRaw = parsed["score"];
-    const strengthsRaw = parsed["strengths"];
-    const improvementsRaw = parsed["improvements"];
-    const cvRaw = parsed["cvSuggestion"];
+      const parsed = JSON.parse(stripMarkdownJsonFences(rawText)) as Record<string, unknown>;
+      const scoreRaw = parsed["score"];
+      const strengthsRaw = parsed["strengths"];
+      const improvementsRaw = parsed["improvements"];
+      const cvRaw = parsed["cvSuggestion"];
 
-    if (
-      typeof scoreRaw !== "number" ||
-      !Array.isArray(strengthsRaw) ||
-      strengthsRaw.length < 3 ||
-      !Array.isArray(improvementsRaw) ||
-      improvementsRaw.length < 2 ||
-      !cvRaw ||
-      typeof cvRaw !== "object"
-    ) {
-      return baseline;
+      if (
+        typeof scoreRaw !== "number" ||
+        !Array.isArray(strengthsRaw) ||
+        strengthsRaw.length < 3 ||
+        !Array.isArray(improvementsRaw) ||
+        improvementsRaw.length < 2 ||
+        !cvRaw ||
+        typeof cvRaw !== "object"
+      ) {
+        continue;
+      }
+
+      const s0 = strengthsRaw[0];
+      const s1 = strengthsRaw[1];
+      const s2 = strengthsRaw[2];
+      const i0 = improvementsRaw[0];
+      const i1 = improvementsRaw[1];
+      const cvObj = cvRaw as Record<string, unknown>;
+
+      if (
+        !isValidFitPoint(s0) ||
+        !isValidFitPoint(s1) ||
+        !isValidFitPoint(s2) ||
+        !isValidFitPoint(i0) ||
+        !isValidFitPoint(i1) ||
+        typeof cvObj["before"] !== "string" ||
+        typeof cvObj["after"] !== "string" ||
+        typeof cvObj["action"] !== "string"
+      ) {
+        continue;
+      }
+
+      return {
+        role: input.jobTitle,
+        company: input.jobCompany,
+        score: Math.max(0, Math.min(100, Math.round(scoreRaw))),
+        source: "ai",
+        proUnlocked: Boolean(input.proUnlocked),
+        strengths: [s0, s1, s2],
+        improvements: [i0, i1],
+        cvSuggestion: {
+          before: cvObj["before"],
+          after: cvObj["after"],
+          action: cvObj["action"],
+        },
+      };
+    } catch (err) {
+      console.error(
+        `[fit-engine] Gemini call error (${model}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    } finally {
+      clearTimeout(timer);
     }
-
-    const s0 = strengthsRaw[0];
-    const s1 = strengthsRaw[1];
-    const s2 = strengthsRaw[2];
-    const i0 = improvementsRaw[0];
-    const i1 = improvementsRaw[1];
-    const cvObj = cvRaw as Record<string, unknown>;
-
-    if (
-      !isValidFitPoint(s0) ||
-      !isValidFitPoint(s1) ||
-      !isValidFitPoint(s2) ||
-      !isValidFitPoint(i0) ||
-      !isValidFitPoint(i1) ||
-      typeof cvObj["before"] !== "string" ||
-      typeof cvObj["after"] !== "string" ||
-      typeof cvObj["action"] !== "string"
-    ) {
-      return baseline;
-    }
-
-    return {
-      role: input.jobTitle,
-      company: input.jobCompany,
-      score: Math.max(0, Math.min(100, Math.round(scoreRaw))),
-      source: "ai",
-      proUnlocked: Boolean(input.proUnlocked),
-      strengths: [s0, s1, s2],
-      improvements: [i0, i1],
-      cvSuggestion: {
-        before: cvObj["before"],
-        after: cvObj["after"],
-        action: cvObj["action"],
-      },
-    };
-  } catch {
-    return baseline;
-  } finally {
-    clearTimeout(timer);
   }
+
+  return baseline;
 }
 
 /**
@@ -431,16 +447,17 @@ export function formatFitReportForText(
   report: StructuredFitReport,
   options?: { proCreditsRemaining?: number; includeAskPrompt?: boolean },
 ): string {
-  const headerTag = report.proUnlocked
-    ? `Pro Fit Report${options?.proCreditsRemaining !== undefined ? ` (${options.proCreditsRemaining} Pro credits left)` : ""}`
-    : report.source === "needs_skills"
-      ? "Smarter Fit preview (add your skills for a personal score)"
-      : "Smarter Fit report";
+  const headerTag =
+    report.source === "ai"
+      ? "Smarter Fit AI Review"
+      : report.source === "needs_skills"
+        ? "Smarter Fit preview (share your CV or skills for a personal score)"
+        : "Smarter Fit report";
 
   const scoreLine =
     report.score !== null
-      ? `Fit score: ${report.score}% (${report.source === "ai" ? "AI assessment" : "based on your skills & background"})`
-      : "Fit score: add your skills (text SKILLS: React, Figma...) or update /profile for an honest score";
+      ? `Fit score: ${report.score}% (${report.source === "ai" ? "AI assessment" : "based on your CV & skills"})`
+      : "Fit score: attach your CV (PDF), text SKILLS: ..., or update /profile for an honest score";
 
   const lines = [
     `${headerTag} — ${report.role} at ${report.company}`,
@@ -459,14 +476,10 @@ export function formatFitReportForText(
     `Before: ${report.cvSuggestion.before}`,
     `After: ${report.cvSuggestion.after}`,
     `Next: ${report.cvSuggestion.action}`,
+    "",
+    "Referrals and matching are always 100% free.",
   ];
 
-  if (!report.proUnlocked) {
-    lines.push(
-      "",
-      "Want deeper AI coaching for 5 jobs ($5 one-time)? Text PRO. Referrals stay free.",
-    );
-  }
   if (options?.includeAskPrompt) {
     lines.push('Reply ASK (or "go ahead") when you\'re ready to request the referral.');
   }

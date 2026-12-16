@@ -254,7 +254,11 @@ export function parseHtmlJobMetadata(html: string, host: string): ResolvedJobMet
   if (pipeMatch?.[1] && pipeMatch[2]) {
     const left = pipeMatch[1].trim();
     const right = pipeMatch[2].trim();
-    if (!/^(careers|jobs|apply|greenhouse|lever|ashby|workday)$/i.test(right)) {
+    if (
+      !/^(careers|jobs|apply|greenhouse|lever|ashby|workday|personio|bamboohr|recruitee|smartrecruiters|teamtailor|breezy|icims|jobvite)$/i.test(
+        right,
+      )
+    ) {
       return { title: left, company: right };
     }
     return { title: left };
@@ -272,7 +276,59 @@ const FETCHABLE_JOB_BOARDS = [
   "wellfound.com",
   "workable.com",
   "myworkdayjobs.com",
+  "personio.de",
+  "personio.com",
+  "bamboohr.com",
+  "smartrecruiters.com",
+  "recruitee.com",
+  "teamtailor.com",
+  "breezy.hr",
+  "icims.com",
+  "jobvite.com",
 ];
+
+const GENERIC_ATS_SUBDOMAINS = new Set([
+  "www",
+  "jobs",
+  "job",
+  "careers",
+  "career",
+  "apply",
+  "boards",
+  "job-boards",
+  "wd1",
+  "wd2",
+  "wd3",
+  "wd4",
+  "wd5",
+]);
+
+/**
+ * Extracts a company name from ATS subdomain hosts such as:
+ * - `acme-gmbh.jobs.personio.de` -> "Acme Gmbh"
+ * - `northwind.bamboohr.com` -> "Northwind"
+ * - `eaton.wd1.myworkdayjobs.com` -> "Eaton"
+ */
+export function deriveCompanyFromAtsHost(host: string): string | undefined {
+  const clean = host.toLowerCase().replace(/^www\./, "");
+  const patterns = [
+    /^([a-z0-9-]+)\.(?:jobs\.)?personio\.(?:de|com)$/,
+    /^([a-z0-9-]+)\.bamboohr\.com$/,
+    /^([a-z0-9-]+)\.recruitee\.com$/,
+    /^([a-z0-9-]+)\.teamtailor\.com$/,
+    /^([a-z0-9-]+)\.breezy\.hr$/,
+    /^([a-z0-9-]+)\.(?:wd\d+\.)?myworkdayjobs\.com$/,
+  ];
+
+  for (const re of patterns) {
+    const match = clean.match(re);
+    const sub = match?.[1];
+    if (sub && !GENERIC_ATS_SUBDOMAINS.has(sub)) {
+      return capitalizeTitle(sub.replace(/[-_]+/g, " "));
+    }
+  }
+  return undefined;
+}
 
 /**
  * Fetches public job page metadata (title + company) for supported job hosts only (SSRF-safe).
@@ -301,6 +357,8 @@ export async function resolveJobMetadataFromUrl(
   }
 
   const linkedIn = parseLinkedInJobUrl(parsed);
+  const atsCompany = deriveCompanyFromAtsHost(host);
+  const fallbackCompany = linkedIn.companyGuess ?? atsCompany;
   // If we already parsed both title & company cleanly from the LinkedIn slug, skip the network hop!
   if (linkedIn.isLinkedInJob && linkedIn.titleGuess && linkedIn.companyGuess) {
     return {
@@ -314,7 +372,7 @@ export async function resolveJobMetadataFromUrl(
   if (isTestRuntime() && !deps?.fetchImpl) {
     return {
       ...(linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
-      ...(linkedIn.companyGuess ? { company: linkedIn.companyGuess } : {}),
+      ...(fallbackCompany ? { company: fallbackCompany } : {}),
       ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
     };
   }
@@ -338,7 +396,7 @@ export async function resolveJobMetadataFromUrl(
     if (!res.ok) {
       return {
         ...(linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
-        ...(linkedIn.companyGuess ? { company: linkedIn.companyGuess } : {}),
+        ...(fallbackCompany ? { company: fallbackCompany } : {}),
         ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
         blocked: res.status === 401 || res.status === 403 || res.status === 999,
       };
@@ -350,12 +408,12 @@ export async function resolveJobMetadataFromUrl(
       ...extracted,
       ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
       ...(!extracted.title && linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
-      ...(!extracted.company && linkedIn.companyGuess ? { company: linkedIn.companyGuess } : {}),
+      ...(!extracted.company && fallbackCompany ? { company: fallbackCompany } : {}),
     };
   } catch {
     return {
       ...(linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
-      ...(linkedIn.companyGuess ? { company: linkedIn.companyGuess } : {}),
+      ...(fallbackCompany ? { company: fallbackCompany } : {}),
       ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
     };
   } finally {
