@@ -103,6 +103,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.5.4",
+    date: "December 16, 2026",
+    title: "Real PDF CV Review (iMessage & Web)",
+    fromFeedback: true,
+    items: [
+      "Job seekers can now attach a PDF CV directly in iMessage (Linq) OR upload their PDF right inside /try and /profile to get a real personalized AI fit review — raw PDFs are discarded right after reading for privacy.",
+      "Native Gemini 2.5 Flash PDF reading extracts real skills, extra schools/employers (expanding referral matches), 3 CV strengths, 2 gaps, and 1 Before→After bullet rewrite.",
+      "Live personalized FitReport card on /try replaces the static sample as soon as you upload your CV or run TIPS, with clearer step-by-step matching explanations.",
+    ],
+  },
+  {
     version: "v0.5.3",
     date: "December 16, 2026",
     title: "LinkedIn Job Links & Tester Sources",

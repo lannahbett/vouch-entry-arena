@@ -439,7 +439,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     });
     expect(stripeRes.replies[0]).toContain("Frontend Engineer at Stripe.");
     expect(stripeRes.replies[0]).not.toContain("I want a referral for");
-    expect(stripeRes.replies[0]).toContain("who shares your school or past employer yet");
+    expect(stripeRes.replies[0]).toContain("who share your school or a past employer");
   });
 
   it("isolates Vitest from production Upstash storage and purges leaked Wise/Prezi test fixtures while preserving real referrers", async () => {

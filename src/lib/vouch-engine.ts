@@ -940,13 +940,13 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       const fitSummaryLine =
         evaluation.fitReport && evaluation.fitReport.score !== null
-          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved skills)`
-          : `Initial match check (add skills with "SKILLS: React, Figma..." or /profile for a personalized fit score)`;
+          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved CV/skills)`
+          : `Initial match check — attach your CV (PDF) here, upload at /try or /profile, or text "SKILLS: ..." for a real AI CV review & fit score.`;
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for 3 strengths, 2 gaps & a CV rewrite, or see companies where we have connectors: /companies. I'll text you if someone from ${evaluation.company} joins.`,
+          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nHow matching works: Vouch connects you with verified insiders who share your school or a past employer. No verified insider at ${evaluation.company} matches your background yet — reply TIPS (or attach your PDF CV) for your personal CV review & rewrite, we'll text you if an insider joins, or browse active companies at /companies.`,
         ];
       }
 
@@ -958,7 +958,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       return [
         `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS for your full fit report & CV suggestion.`,
+        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to send them an anonymous referral request (your contact details stay hidden until they say YES), or attach your PDF CV / reply TIPS for a full CV review first.`,
       ];
     }
 
@@ -981,13 +981,13 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       const fitSummaryLine =
         evaluation.fitReport && evaluation.fitReport.score !== null
-          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved skills)`
-          : `Initial match check (add skills with "SKILLS: React, Figma..." or /profile for a personalized fit score)`;
+          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved CV/skills)`
+          : `Initial match check — attach your CV (PDF) here, upload at /try or /profile, or text "SKILLS: ..." for a real AI CV review & fit score.`;
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nNo verified connection at ${evaluation.company} who shares your school or past employer yet. Reply TIPS for 3 strengths, 2 gaps & a CV rewrite, or see companies where we have connectors: /companies.`,
+          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nHow matching works: Vouch connects you with verified insiders who share your school or a past employer. No verified insider at ${evaluation.company} matches your background yet — reply TIPS (or attach your PDF CV) for your personal CV review & rewrite, or browse active companies at /companies.`,
         ];
       }
 
@@ -999,7 +999,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       return [
         `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to request a referral, or TIPS for your full fit report & CV suggestion.`,
+        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to send them an anonymous referral request (your contact details stay hidden until they say YES), or attach your PDF CV / reply TIPS for a full CV review first.`,
       ];
     }
 
@@ -1410,7 +1410,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       }
 
       return finish([
-        `Thanks, ${merged.name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
+        `Thanks, ${merged.name}! Now send me any job link (LinkedIn or company careers) — and feel free to attach your CV (PDF) here or upload it at /profile for a real AI CV review. Tip: jobs at /companies already have verified insiders.`,
       ]);
     }
 
@@ -1707,5 +1707,137 @@ export async function enrichBrainResponseWithAI(
     ...res,
     replies: nextReplies,
     fitReport: aiReport,
+  };
+}
+
+/**
+ * Applies an extracted PDF/text CV directly to a seeker's session & stored profile
+ * (never retaining raw PDF bytes). If the seeker already has an active job in their
+ * session, immediately computes and returns a fresh personalized Smarter Fit report.
+ */
+export async function applyExtractedCvToSession(params: {
+  sessionId: string;
+  seekerPhone?: string;
+  channel: "web" | "linq";
+  fileName?: string;
+  summary: string;
+  skills: string[];
+  schools: string[];
+  employers: string[];
+  aiApiKey?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<BrainResponse> {
+  const session = getOrCreateSession(params.sessionId);
+  const profileKey = params.seekerPhone ?? params.sessionId;
+  const isLinq = params.channel === "linq";
+
+  const saved = upsertSeekerProfile({
+    key: profileKey,
+    ...(session.profile?.name ? { name: session.profile.name } : {}),
+    schools: [...(session.profile?.school ? [session.profile.school] : []), ...params.schools],
+    employers: [
+      ...(session.profile?.employer ? [session.profile.employer] : []),
+      ...params.employers,
+    ],
+    skills: params.skills,
+    cvSummary: params.summary,
+    ...(params.fileName ? { cvFileName: params.fileName } : {}),
+  });
+
+  // Also enrich session.profile if user uploaded CV before typing their intro
+  if (!session.profile && (params.schools[0] || params.employers[0])) {
+    session.profile = {
+      name: saved?.name ?? "there",
+      school: params.schools[0] ?? "Self-taught",
+      employer: params.employers[0] ?? "Recent graduate",
+    };
+    if (session.stage === "idle" || session.stage === "onboarding") {
+      session.stage = "awaiting_job";
+      recordSeekerOnboarded(params.sessionId);
+    }
+  }
+
+  const fileLabel = params.fileName ? ` (${params.fileName})` : "";
+  const skillSummary =
+    saved && saved.skills.length > 0
+      ? `Found ${saved.skills.length} skills: ${saved.skills.slice(0, 6).join(", ")}.`
+      : "Read your CV summary (raw PDF discarded immediately for privacy).";
+
+  const mask = session.profile?.name ? [session.profile.name] : [];
+  recordTurn("seeker", `[Uploaded CV${fileLabel}]`, mask);
+
+  // If the user already has a job in this session, immediately run a real Smarter Fit review!
+  if (session.job && session.profile) {
+    const proStatus = getProEntitlement(profileKey);
+    // Re-check insider matching too, in case the CV added extra schools or past employers!
+    const refreshedEval = evaluateJobAndMatch(
+      session.profile,
+      session.job.company,
+      session.job.title,
+      session.job.url,
+      undefined,
+      saved ?? undefined,
+    );
+    session.job = refreshedEval;
+    if (refreshedEval.matchedBy && session.stage === "awaiting_job") {
+      session.stage = "awaiting_ask";
+    }
+
+    const smartReport = await generateSmartFitReport(
+      {
+        seekerName: session.profile.name,
+        school: session.profile.school,
+        employer: session.profile.employer,
+        ...(saved?.schools.length ? { extraSchools: saved.schools } : {}),
+        ...(saved?.employers.length ? { extraEmployers: saved.employers } : {}),
+        ...(saved?.skills.length ? { skills: saved.skills } : {}),
+        ...(saved?.cvSummary ? { cvSummary: saved.cvSummary } : {}),
+        jobTitle: session.job.title,
+        jobCompany: session.job.company,
+        proUnlocked: proStatus.active,
+      },
+      {
+        ...(params.aiApiKey ? { apiKey: params.aiApiKey } : {}),
+        ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+      },
+    );
+    session.job.fitReport = smartReport;
+    if (smartReport.score !== null) session.job.fitPercent = smartReport.score;
+
+    const replies = [
+      `Got your CV${fileLabel}! ${skillSummary}`,
+      formatFitReportForText(smartReport, {
+        ...(proStatus.active ? { proCreditsRemaining: proStatus.creditsRemaining } : {}),
+        includeAskPrompt: session.stage === "awaiting_ask",
+      }),
+    ];
+    for (const r of replies) recordTurn("vouch", r, mask);
+
+    return {
+      ok: true,
+      sessionId: params.sessionId,
+      stage: session.stage,
+      ...(session.activeRole ? { activeRole: session.activeRole } : {}),
+      replies,
+      fitReport: smartReport,
+      proCredits: proStatus.creditsRemaining,
+      simulation: !isLinq,
+      privacyNotice:
+        "Your raw PDF is discarded right after reading. Contact details remain private until a verified employee replies YES.",
+    };
+  }
+
+  const nextPrompt = `Got your CV${fileLabel}! ${skillSummary}\n\nNow send any job link (LinkedIn or company careers) and I'll give you a real AI fit review against your CV and check for a verified insider.`;
+  recordTurn("vouch", nextPrompt, mask);
+
+  return {
+    ok: true,
+    sessionId: params.sessionId,
+    stage: session.stage,
+    ...(session.activeRole ? { activeRole: session.activeRole } : {}),
+    replies: [nextPrompt],
+    simulation: !isLinq,
+    privacyNotice:
+      "Your raw PDF is discarded right after reading. Contact details remain private until a verified employee replies YES.",
   };
 }

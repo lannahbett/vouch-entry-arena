@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { extractCvFromBase64 } from "@/lib/cv-reader";
 import {
   deleteSeekerProfile,
   getProEntitlement,
@@ -48,7 +49,10 @@ export async function handleProfileGet(request: Request): Promise<Response> {
   );
 }
 
-export async function handleProfilePost(request: Request): Promise<Response> {
+export async function handleProfilePost(
+  request: Request,
+  deps?: { apiKey?: string; fetchImpl?: typeof fetch },
+): Promise<Response> {
   let body: unknown;
   try {
     body = await request.json();
@@ -84,22 +88,81 @@ export async function handleProfilePost(request: Request): Promise<Response> {
     );
   }
 
+  // If a real PDF/text CV was uploaded, extract skills, schools, employers & summary (never storing raw PDF bytes!)
+  const cvPdfBase64 =
+    typeof raw["cvPdfBase64"] === "string" && raw["cvPdfBase64"].trim()
+      ? raw["cvPdfBase64"].trim()
+      : undefined;
+  const cvMimeType =
+    typeof raw["cvMimeType"] === "string" && raw["cvMimeType"].trim()
+      ? raw["cvMimeType"].trim()
+      : "application/pdf";
+  const cvFileName =
+    typeof raw["cvFileName"] === "string" && raw["cvFileName"].trim()
+      ? raw["cvFileName"].trim().slice(0, 120)
+      : undefined;
+
+  let extractedSkills: string[] = [];
+  let extractedSchools: string[] = [];
+  let extractedEmployers: string[] = [];
+  let extractedSummary = "";
+  let extractionSource: "ai_pdf" | "text_fallback" | undefined;
+
+  if (cvPdfBase64) {
+    const extracted = await extractCvFromBase64({
+      base64Data: cvPdfBase64,
+      mimeType: cvMimeType,
+      ...(cvFileName ? { fileName: cvFileName } : {}),
+      ...(deps?.apiKey ? { apiKey: deps.apiKey } : {}),
+      ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+    if (!extracted.ok) {
+      return Response.json(
+        { ok: false, error: extracted.error },
+        { status: 400, headers: { "cache-control": "no-store" } },
+      );
+    }
+    extractedSkills = extracted.skills;
+    extractedSchools = extracted.schools;
+    extractedEmployers = extracted.employers;
+    extractedSummary = extracted.summary;
+    extractionSource = extracted.source;
+  }
+
+  const manualSchools =
+    typeof raw["schools"] === "string"
+      ? raw["schools"].split(",")
+      : Array.isArray(raw["schools"])
+        ? (raw["schools"] as string[])
+        : [];
+  const manualEmployers =
+    typeof raw["employers"] === "string"
+      ? raw["employers"].split(",")
+      : Array.isArray(raw["employers"])
+        ? (raw["employers"] as string[])
+        : [];
+  const manualSkills =
+    typeof raw["skills"] === "string"
+      ? raw["skills"].split(",")
+      : Array.isArray(raw["skills"])
+        ? (raw["skills"] as string[])
+        : [];
+  const manualSummary = typeof raw["cvSummary"] === "string" ? raw["cvSummary"].trim() : "";
+  const combinedSummary = [manualSummary, extractedSummary]
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 4000);
+
   await hydrateVouchStore();
 
   const saved = upsertSeekerProfile({
     key,
     ...(typeof raw["name"] === "string" ? { name: raw["name"] } : {}),
-    ...(typeof raw["schools"] === "string" || Array.isArray(raw["schools"])
-      ? { schools: raw["schools"] as string | string[] }
-      : {}),
-    ...(typeof raw["employers"] === "string" || Array.isArray(raw["employers"])
-      ? { employers: raw["employers"] as string | string[] }
-      : {}),
-    ...(typeof raw["skills"] === "string" || Array.isArray(raw["skills"])
-      ? { skills: raw["skills"] as string | string[] }
-      : {}),
-    ...(typeof raw["cvSummary"] === "string" ? { cvSummary: raw["cvSummary"] } : {}),
-    ...(typeof raw["cvFileName"] === "string" ? { cvFileName: raw["cvFileName"] } : {}),
+    schools: [...manualSchools, ...extractedSchools],
+    employers: [...manualEmployers, ...extractedEmployers],
+    skills: [...manualSkills, ...extractedSkills],
+    ...(combinedSummary ? { cvSummary: combinedSummary } : {}),
+    ...(cvFileName ? { cvFileName } : {}),
   });
 
   if (!saved) {
@@ -115,6 +178,9 @@ export async function handleProfilePost(request: Request): Promise<Response> {
     {
       ok: true,
       saved: true,
+      cvExtracted: Boolean(cvPdfBase64),
+      ...(extractionSource ? { extractionSource } : {}),
+      extractedSkills,
       schoolsCount: saved.schools.length,
       employersCount: saved.employers.length,
       skillsCount: saved.skills.length,

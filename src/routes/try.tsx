@@ -1,13 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Send } from "lucide-react";
+import { FileUp, Paperclip, Send } from "lucide-react";
 import { Bubble, PhoneFrame } from "@/components/phone-chat";
 import { InsiderPreview } from "@/components/insider-preview";
 import { ScanToText } from "@/components/scan-to-text";
 import { FitReport } from "@/components/fit-report";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import { VouchedCandidate } from "@/components/vouched-candidate";
-import { API, WALKTHROUGH, sampleFitTips, simulateReply, type SimState, type Turn } from "@/lib/vouch-data";
+import type { StructuredFitReport } from "@/lib/fit-engine";
+import {
+  API,
+  WALKTHROUGH,
+  sampleFitTips,
+  simulateReply,
+  type SimState,
+  type Turn,
+} from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/try")({
   // Which visitor the page is showing; job seeker when absent.
@@ -46,11 +54,26 @@ function newSessionId(): string {
 
 type BrainApiResult = {
   ok?: boolean;
+  error?: string;
   sessionId?: string;
   stage?: string;
   replies?: string[];
   referrerPreview?: string;
+  fitReport?: StructuredFitReport;
 };
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read file."));
+    reader.readAsDataURL(file);
+  });
+}
 
 function TryPage() {
   const role = Route.useSearch().role ?? "seeker";
@@ -61,11 +84,59 @@ function TryPage() {
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState("");
   const [showFitReport, setShowFitReport] = useState(false);
+  const [liveFitReport, setLiveFitReport] = useState<StructuredFitReport | undefined>(undefined);
+  const [cvUploadError, setCvUploadError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });
   }, [turns]);
+
+  async function handleCvFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || sending) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setCvUploadError("Please choose a PDF or TXT CV under 4 MB.");
+      return;
+    }
+    setCvUploadError("");
+    setSending(true);
+    setTurns((prev) => [...prev, { from: "seeker", text: `📎 Uploaded CV: ${file.name}` }]);
+
+    try {
+      const cvPdfBase64 = await readFileAsBase64(file);
+      const res = await fetch(API.brain, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId,
+          channel: "web",
+          cvPdfBase64,
+          cvMimeType: file.type || "application/pdf",
+          cvFileName: file.name,
+        }),
+      });
+      const data = (await res.json()) as BrainApiResult;
+      if (!res.ok || !data.ok) {
+        setCvUploadError(data.error ?? "Could not read your CV. Please try a PDF under 4 MB.");
+        return;
+      }
+      if (data.sessionId) setSessionId(data.sessionId);
+      if (data.stage) setBrainStage(data.stage);
+      if (data.fitReport) {
+        setLiveFitReport(data.fitReport);
+        setShowFitReport(true);
+      }
+      const nextTurns: Turn[] = (data.replies ?? []).map((r) => ({ from: "vouch", text: r }));
+      setTurns((prev) => [...prev, ...nextTurns]);
+    } catch {
+      setCvUploadError("Network error while reading your CV. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function send(text: string, role: "seeker" | "referrer" = "seeker") {
     const t = text.trim();
@@ -90,6 +161,10 @@ function TryPage() {
       const data = (await res.json()) as BrainApiResult;
       if (data.sessionId) setSessionId(data.sessionId);
       if (data.stage) setBrainStage(data.stage);
+      if (data.fitReport) {
+        setLiveFitReport(data.fitReport);
+        setShowFitReport(true);
+      }
       const nextTurns: Turn[] = (data.replies ?? []).map((r) => ({ from: "vouch", text: r }));
       if (data.referrerPreview) {
         nextTurns.push({
@@ -113,6 +188,8 @@ function TryPage() {
 
   function reset() {
     setShowFitReport(false);
+    setLiveFitReport(undefined);
+    setCvUploadError("");
     setTurns([]);
     setState({ stage: "idle" });
     setBrainStage("idle");
@@ -144,7 +221,10 @@ function TryPage() {
           <PageIntro eyebrow="For employees" title="See the text you'd get">
             Sign-up takes a minute, with your work email or LinkedIn.
           </PageIntro>
-          <Link to="/refer" className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">
+          <Link
+            to="/refer"
+            className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground"
+          >
             Become a referrer →
           </Link>
           <InsiderPreview className="mt-12" />
@@ -156,132 +236,191 @@ function TryPage() {
             This is what reaches your hiring team once an employee says yes.
           </PageIntro>
           <VouchedCandidate className="mt-8 max-w-xl" />
-          <Link to="/employers" className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">
+          <Link
+            to="/employers"
+            className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground"
+          >
             How it works for employers →
           </Link>
         </section>
       )}
       {role === "seeker" && (
-      <>
-      <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
-        <div>
-          <PageIntro eyebrow="Simulator" title="Try the conversation">
-            This is exactly how Vouch feels over text. Start with START, then follow along — or tap
-            the suggestions.
-          </PageIntro>
-          <div className="mt-6">
-            <SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge>
-          </div>
-          <div className="mt-8 flex flex-wrap gap-2">
-            {quickButtons.map((q) => (
-              <button
-                key={q}
-                disabled={sending}
-                onClick={() => void send(q, REFERRER_QUICK.includes(q) ? "referrer" : "seeker")}
-                className="rounded-full border bg-card px-4 py-2 text-sm hover:bg-secondary disabled:opacity-50"
-              >
-                {q}
+        <>
+          <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
+            <div>
+              <PageIntro eyebrow="Simulator" title="Try the conversation">
+                This is exactly how Vouch feels over text. Start with START, then follow along — or
+                tap the suggestions.
+              </PageIntro>
+              <div className="mt-6">
+                <SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge>
+              </div>
+              <div className="mt-8 flex flex-wrap gap-2">
+                {quickButtons.map((q) => (
+                  <button
+                    key={q}
+                    disabled={sending}
+                    onClick={() => void send(q, REFERRER_QUICK.includes(q) ? "referrer" : "seeker")}
+                    className="rounded-full border bg-card px-4 py-2 text-sm hover:bg-secondary disabled:opacity-50"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-8 rounded-2xl border bg-card p-5">
+                <p className="text-xs font-medium uppercase tracking-wide text-accent">
+                  Smarter Fit · Real CV Review
+                </p>
+                <h2 className="mt-1 font-display text-lg font-semibold">
+                  Upload your real CV (PDF) for an honest fit check
+                </h2>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Send any LinkedIn or company job link in the chat and upload your PDF CV (or
+                  attach it directly in iMessage). Vouch reads your real skills and projects — raw
+                  PDFs are discarded immediately for privacy.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                  >
+                    <FileUp className="h-4 w-4" aria-hidden="true" /> Upload your CV (PDF)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => {
+                      setLiveFitReport(undefined);
+                      setShowFitReport(true);
+                      setTurns((prev) => [
+                        ...prev,
+                        { from: "seeker", text: "Sample TIPS" },
+                        { from: "vouch", text: sampleFitTips() },
+                      ]);
+                    }}
+                    className="rounded-full border bg-background px-4 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-50"
+                  >
+                    See sample report
+                  </button>
+                </div>
+                {cvUploadError && (
+                  <p role="alert" className="mt-2 text-xs font-medium text-destructive">
+                    {cvUploadError}
+                  </p>
+                )}
+              </div>
+              <div className="mt-8 rounded-2xl border bg-card p-5">
+                <p className="text-xs font-medium uppercase tracking-wide text-accent">
+                  More commands
+                </p>
+                <h2 className="mt-1 font-display text-lg font-semibold">One number, every role</h2>
+                <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+                  <li>
+                    <strong className="text-foreground">SEEK</strong> — I'm looking for a job
+                  </li>
+                  <li>
+                    <strong className="text-foreground">REFER</strong> — I work at a company and
+                    want to help
+                  </li>
+                  <li>
+                    <strong className="text-foreground">HIRE</strong> — my company is hiring ($49
+                    pilot)
+                  </li>
+                  <li>
+                    <strong className="text-foreground">FEEDBACK</strong> — share a note about your
+                    experience
+                  </li>
+                </ul>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {(["SEEK", "REFER", "HIRE", "FEEDBACK"] as const).map((cmd) => (
+                    <button
+                      key={cmd}
+                      disabled={sending}
+                      onClick={() => void send(cmd, "seeker")}
+                      className="rounded-full border bg-background px-3 py-1 text-xs font-medium hover:bg-secondary disabled:opacity-50"
+                    >
+                      {cmd}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Switch any time without losing your profile.
+                </p>
+              </div>
+              <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
+                Start over
               </button>
-            ))}
-          </div>
-          <div className="mt-8 rounded-2xl border bg-card p-5">
-            <p className="text-xs font-medium uppercase tracking-wide text-accent">Smarter Fit · sample preview</p>
-            <h2 className="mt-1 font-display text-lg font-semibold">See what better preparation looks like</h2>
-            <p className="mt-2 text-sm text-muted-foreground">3 strengths, 2 improvement areas and 1 CV suggestion. This prewritten example uses Sara and an Acme role, not your personal details.</p>
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => {
-                setShowFitReport(true);
-                setTurns((prev) => [...prev, { from: "seeker", text: "Sample TIPS" }, { from: "vouch", text: sampleFitTips() }]);
-              }}
-              className="mt-4 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-            >Try sample TIPS</button>
-            <p className="mt-3 text-xs text-muted-foreground">No live command is sent and your conversation progress stays unchanged.</p>
-          </div>
-          <div className="mt-8 rounded-2xl border bg-card p-5">
-            <p className="text-xs font-medium uppercase tracking-wide text-accent">More commands</p>
-            <h2 className="mt-1 font-display text-lg font-semibold">One number, every role</h2>
-            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-              <li>
-                <strong className="text-foreground">SEEK</strong> — I'm looking for a job
-              </li>
-              <li>
-                <strong className="text-foreground">REFER</strong> — I work at a company and want to
-                help
-              </li>
-              <li>
-                <strong className="text-foreground">HIRE</strong> — my company is hiring ($49 pilot)
-              </li>
-              <li>
-                <strong className="text-foreground">FEEDBACK</strong> — share a note about your
-                experience
-              </li>
-            </ul>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {(["SEEK", "REFER", "HIRE", "FEEDBACK"] as const).map((cmd) => (
-                <button
-                  key={cmd}
-                  disabled={sending}
-                  onClick={() => void send(cmd, "seeker")}
-                  className="rounded-full border bg-background px-3 py-1 text-xs font-medium hover:bg-secondary disabled:opacity-50"
-                >
-                  {cmd}
-                </button>
-              ))}
+              <ScanToText
+                title="Prefer real texts? Scan this"
+                className="mt-8 hidden max-w-md md:flex"
+              />
             </div>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Switch any time without losing your profile.
-            </p>
+            <PhoneFrame>
+              <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
+                {turns.length === 0 && (
+                  <p className="pt-40 text-center text-sm text-muted-foreground">
+                    Text START to begin
+                  </p>
+                )}
+                {turns.map((t, i) => (
+                  <Bubble key={i} turn={t} />
+                ))}
+                <div ref={endRef} />
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send(input);
+                }}
+                className="flex gap-2 border-t p-3"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/pdf,.txt"
+                  onChange={(e) => void handleCvFileSelect(e)}
+                  className="hidden"
+                  aria-label="Upload CV PDF"
+                />
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Attach CV (PDF)"
+                  aria-label="Attach CV (PDF)"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border bg-background text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                >
+                  <Paperclip className="h-4 w-4" />
+                </button>
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="Text message or job link"
+                  aria-label="Message"
+                  className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+                />
+                <button
+                  type="submit"
+                  disabled={sending}
+                  aria-label="Send"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </form>
+            </PhoneFrame>
           </div>
-          <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
-            Start over
-          </button>
-          <ScanToText
-            title="Prefer real texts? Scan this"
-            className="mt-8 hidden max-w-md md:flex"
-          />
-        </div>
-        <PhoneFrame>
-          <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
-            {turns.length === 0 && (
-              <p className="pt-40 text-center text-sm text-muted-foreground">Text START to begin</p>
+          <section className="mx-auto max-w-6xl px-5 pb-20">
+            {showFitReport && (
+              <div className="mb-12">
+                <FitReport {...(liveFitReport ? { liveReport: liveFitReport } : {})} />
+              </div>
             )}
-            {turns.map((t, i) => (
-              <Bubble key={i} turn={t} />
-            ))}
-            <div ref={endRef} />
-          </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send(input);
-            }}
-            className="flex gap-2 border-t p-3"
-          >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Text message"
-              aria-label="Message"
-              className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
-            />
-            <button
-              type="submit"
-              disabled={sending}
-              aria-label="Send"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-        </PhoneFrame>
-      </div>
-      <section className="mx-auto max-w-6xl px-5 pb-20">
-        {showFitReport && <div className="mb-12"><FitReport /></div>}
-        <InsiderPreview />
-      </section>
-      </>
+            <InsiderPreview />
+          </section>
+        </>
       )}
     </>
   );

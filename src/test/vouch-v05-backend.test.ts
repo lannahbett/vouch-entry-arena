@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { generateSmartFitReport } from "@/lib/fit-engine";
+import { computeStandardWebhookSignature, parseLinqWebhookPayload } from "@/lib/linq";
 import {
   enrichBrainResponseWithAI,
   handleRealReferrerDecision,
@@ -18,6 +19,7 @@ import { handleMetricsGet } from "@/routes/api/metrics";
 import { handleProfileDelete, handleProfileGet, handleProfilePost } from "@/routes/api/profile";
 import { handleTurnsGet } from "@/routes/api/turns";
 import { handleVisitPost } from "@/routes/api/visit";
+import { handleLinqWebhookPost } from "@/routes/api/webhooks/linq";
 import {
   computeStripeWebhookSignature,
   handleStripeWebhookPost,
@@ -40,7 +42,7 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
       message: "https://careers.acme.com/jobs/123",
     });
     expect(jobRes.stage).toBe("awaiting_ask");
-    expect(jobRes.replies[0]).toContain("add skills");
+    expect(jobRes.replies[0]).toContain("attach your CV (PDF)");
 
     // TIPS before sharing skills stays transparent and preserves awaiting_ask stage
     const tipsBefore = processBrainMessage({ sessionId: sid, message: "TIPS" });
@@ -657,5 +659,186 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     });
     expect(followUp.stage).toBe("awaiting_ask");
     expect(followUp.replies[0]).toContain("Product Manager at Eaton.");
+  });
+
+  it("extracts real skills from uploaded PDF CVs on /try (/api/brain), /api/profile (Gemini native PDF), and Linq iMessage attachments", async () => {
+    const samplePdfBytes =
+      "%PDF-1.4\n1 0 obj << /Type /Page >> endobj\nBT (Senior Operations Specialist at Systems Limited) Tj (Skills: SAP, Excel, Order Management, Customer Operations, Stakeholder Management) Tj ET\n%%EOF";
+    const samplePdfBase64 = btoa(samplePdfBytes);
+
+    // 1. /try PDF upload via POST /api/brain immediately evaluates against active Computacenter role
+    const sid = "cv-try-pdf";
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sid, message: "START" }),
+      }),
+    );
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sid, message: "Ali, FAST NUCES, Systems Limited" }),
+      }),
+    );
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sid,
+          message:
+            "https://careers.computacenter.com/hu/offer/sales-order-management-specialist/1b9bf629-effe-4a4e-a39f-574fa2c7b9f3",
+        }),
+      }),
+    );
+
+    const cvBrainRes = await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: sid,
+          cvPdfBase64: samplePdfBase64,
+          cvMimeType: "application/pdf",
+          cvFileName: "ali-cv.pdf",
+        }),
+      }),
+    );
+    expect(cvBrainRes.status).toBe(200);
+    const cvBrainBody = (await cvBrainRes.json()) as {
+      cvExtracted: boolean;
+      extractedSkills: string[];
+      replies: string[];
+      fitReport?: { score: number | null; role: string; company: string };
+    };
+    expect(cvBrainBody.cvExtracted).toBe(true);
+    expect(cvBrainBody.extractedSkills).toContain("SAP");
+    expect(cvBrainBody.extractedSkills).toContain("Order Management");
+    expect(cvBrainBody.fitReport?.role).toBe("Sales Order Management Specialist");
+    expect(cvBrainBody.fitReport?.company).toBe("Computacenter");
+    expect(cvBrainBody.fitReport?.score).not.toBeNull();
+    expect(cvBrainBody.replies[0]).toContain("Got your CV (ali-cv.pdf)");
+
+    // 2. POST /api/profile passes PDF natively to Gemini 2.5 Flash inlineData when GEMINI_API_KEY is set
+    let sawPdfInlineData = false;
+    const mockGeminiPdfFetch: typeof fetch = async (_input, init) => {
+      const bodyStr = String(init?.body ?? "");
+      if (bodyStr.includes('"mimeType":"application/pdf"')) {
+        sawPdfInlineData = true;
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      summary: "5 years leading B2B SaaS design systems and UX research at Careem.",
+                      skills: ["Figma", "UX Research", "Design Systems"],
+                      schools: ["LUMS"],
+                      employers: ["Careem"],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const profileRes = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: "+923007778899",
+          cvPdfBase64: samplePdfBase64,
+          cvFileName: "sara-resume.pdf",
+        }),
+      }),
+      { apiKey: "test-gemini-key", fetchImpl: mockGeminiPdfFetch },
+    );
+    expect(profileRes.status).toBe(200);
+    expect(sawPdfInlineData).toBe(true);
+    const profBody = (await profileRes.json()) as {
+      cvExtracted: boolean;
+      extractionSource: string;
+      extractedSkills: string[];
+    };
+    expect(profBody.cvExtracted).toBe(true);
+    expect(profBody.extractionSource).toBe("ai_pdf");
+    expect(profBody.extractedSkills).toContain("Figma");
+
+    // 3. Linq iMessage webhook handles PDF-only attachment messages cleanly
+    const linqPayload = {
+      api_version: "v3",
+      webhook_version: "2026-02-03",
+      event_type: "message.received",
+      event_id: "evt-cv-pdf-1",
+      data: {
+        chat: { id: "chat-cv-1", is_group: false },
+        id: "evt-cv-pdf-1",
+        direction: "inbound",
+        sender_handle: { handle: "+36305552233", is_me: false, service: "iMessage" },
+        parts: [
+          {
+            type: "media",
+            url: "https://media.linqapp.com/files/maya-cv.pdf",
+            mime_type: "application/pdf",
+            filename: "maya-cv.pdf",
+          },
+        ],
+      },
+    };
+    const parsedLinq = parseLinqWebhookPayload(linqPayload);
+    expect(parsedLinq?.attachments?.[0]?.filename).toBe("maya-cv.pdf");
+
+    const rawLinqBody = JSON.stringify(linqPayload);
+    const whsec = "whsec_dm91Y2gtdGVzdC13ZWJob29rLXNlY3JldC0zMmJ5dGU=";
+    const ts = String(Math.floor(BASE_NOW_MS / 1000));
+    const sig = await computeStandardWebhookSignature(whsec, "wh-cv-1", ts, rawLinqBody);
+
+    const repliesSent: string[] = [];
+    const mockLinqPdfFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("media.linqapp.com")) {
+        return new Response(samplePdfBytes, {
+          status: 200,
+          headers: { "Content-Type": "application/pdf" },
+        });
+      }
+      if (url.includes("api.linqapp.com") && init?.body) {
+        repliesSent.push(String(init.body));
+      }
+      return new Response("{}", { status: 200 });
+    };
+
+    const linqRes = await handleLinqWebhookPost(
+      new Request("https://vouch-entry-arena.lovable.app/api/webhooks/linq", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "webhook-id": "wh-cv-1",
+          "webhook-timestamp": ts,
+          "webhook-signature": sig,
+        },
+        body: rawLinqBody,
+      }),
+      {
+        webhookSecret: whsec,
+        apiKey: "linq_test_key",
+        fetchImpl: mockLinqPdfFetch,
+        nowMs: BASE_NOW_MS,
+      },
+    );
+    expect(linqRes.status).toBe(200);
+    expect(repliesSent[0]).toContain("Got your CV (maya-cv.pdf)");
+    expect(repliesSent[0]).toContain("SAP");
   });
 });

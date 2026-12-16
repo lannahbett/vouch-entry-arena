@@ -14,6 +14,12 @@ const SEND_TIMEOUT_MS = 8000;
 export type WebhookVerifyResult =
   { ok: true; webhookId: string; timestampSeconds: number } | { ok: false; reason: string };
 
+export type LinqAttachment = {
+  url: string;
+  mimeType?: string;
+  filename?: string;
+};
+
 export type ParsedLinqInbound = {
   eventType: string;
   eventId: string;
@@ -22,6 +28,7 @@ export type ParsedLinqInbound = {
   senderHandle?: string;
   isFromMe: boolean;
   text: string;
+  attachments?: LinqAttachment[];
 };
 
 function base64ToBytes(b64: string): Uint8Array {
@@ -175,6 +182,31 @@ function extractPartsText(parts: unknown): string {
   return chunks.join("\n").trim();
 }
 
+function extractPartsAttachments(parts: unknown): LinqAttachment[] {
+  if (!Array.isArray(parts)) return [];
+  const out: LinqAttachment[] = [];
+  for (const item of parts) {
+    const part = asRecord(item);
+    if (!part) continue;
+    const type = (asString(part["type"]) ?? "").toLowerCase();
+    if (type !== "media" && type !== "file" && type !== "attachment" && type !== "document") {
+      continue;
+    }
+    const url = asString(part["url"]) ?? asString(part["media_url"]) ?? asString(part["value"]);
+    if (!url || !/^https?:\/\//i.test(url)) continue;
+    const mimeType =
+      asString(part["mime_type"]) ?? asString(part["mimeType"]) ?? asString(part["content_type"]);
+    const filename =
+      asString(part["filename"]) ?? asString(part["file_name"]) ?? asString(part["name"]);
+    out.push({
+      url,
+      ...(mimeType ? { mimeType } : {}),
+      ...(filename ? { filename } : {}),
+    });
+  }
+  return out;
+}
+
 /**
  * Parses a Linq v3 webhook payload (both `2026-02-03` and `2025-01-01` formats).
  */
@@ -217,11 +249,17 @@ export function parseLinqWebhookPayload(payload: unknown): ParsedLinqInbound | n
     asString(data["text"]) ||
     "";
 
+  const attachments = [
+    ...extractPartsAttachments(data["parts"]),
+    ...extractPartsAttachments(legacyMessage?.["parts"]),
+  ];
+
   const parsed: ParsedLinqInbound = {
     eventType,
     eventId: eventId || messageId || crypto.randomUUID(),
     isFromMe,
     text,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
   if (chatId !== undefined) parsed.chatId = chatId;
   if (messageId !== undefined) parsed.messageId = messageId;

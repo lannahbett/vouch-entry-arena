@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { extractCvFromBase64 } from "@/lib/cv-reader";
 import { extractFirstUrl } from "@/lib/freetext-parser";
 import { resolveJobMetadataFromUrl, type ResolvedJobMetadata } from "@/lib/job-resolver";
 import type { readPersistentJson, writePersistentJson } from "@/lib/persistent-store";
 import {
+  applyExtractedCvToSession,
   enrichBrainResponseWithAI,
   hydrateBrainSession,
   hydrateRedactedTurns,
@@ -21,6 +23,7 @@ export async function handleBrainPost(
     readJson?: typeof readPersistentJson;
     writeJson?: typeof writePersistentJson;
     fetchImpl?: typeof fetch;
+    aiApiKey?: string;
   },
 ): Promise<Response> {
   let body: unknown;
@@ -41,16 +44,29 @@ export async function handleBrainPost(
   }
 
   const raw = body as Record<string, unknown>;
+  const cvPdfBase64 =
+    typeof raw["cvPdfBase64"] === "string" && raw["cvPdfBase64"].trim()
+      ? raw["cvPdfBase64"].trim()
+      : undefined;
+  const cvMimeType =
+    typeof raw["cvMimeType"] === "string" && raw["cvMimeType"].trim()
+      ? raw["cvMimeType"].trim()
+      : "application/pdf";
+  const cvFileName =
+    typeof raw["cvFileName"] === "string" && raw["cvFileName"].trim()
+      ? raw["cvFileName"].trim().slice(0, 120)
+      : undefined;
+
   const message =
     typeof raw["message"] === "string"
       ? raw["message"]
       : typeof raw["text"] === "string"
         ? raw["text"]
-        : null;
+        : "";
 
-  if (!message || !message.trim()) {
+  if (!cvPdfBase64 && !message.trim()) {
     return Response.json(
-      { ok: false, error: "A non-empty message string is required." },
+      { ok: false, error: "A non-empty message string or CV file is required." },
       { status: 400, headers: { "cache-control": "no-store" } },
     );
   }
@@ -66,22 +82,77 @@ export async function handleBrainPost(
     typeof raw["sessionId"] === "string" && raw["sessionId"].trim()
       ? raw["sessionId"].trim()
       : crypto.randomUUID();
-
-  const req: BrainRequest = {
-    sessionId,
-    message,
-    role: raw["role"] === "referrer" ? "referrer" : "seeker",
-    channel: raw["channel"] === "linq" ? "linq" : "web",
-  };
-  if (typeof raw["messageId"] === "string") {
-    req.messageId = raw["messageId"];
-  }
+  const channel: "web" | "linq" = raw["channel"] === "linq" ? "linq" : "web";
   const phone =
     typeof raw["seekerPhone"] === "string" && raw["seekerPhone"].trim()
       ? raw["seekerPhone"].trim()
       : typeof raw["phone"] === "string" && raw["phone"].trim()
         ? raw["phone"].trim()
         : undefined;
+
+  // Handle direct PDF/text CV upload inside /try or API clients
+  if (cvPdfBase64 && !message.trim()) {
+    await Promise.all([
+      hydrateVouchStore(),
+      hydrateBrainSession(sessionId, deps?.readJson),
+      hydrateRedactedTurns(deps?.readJson),
+    ]);
+
+    const extracted = await extractCvFromBase64({
+      base64Data: cvPdfBase64,
+      mimeType: cvMimeType,
+      ...(cvFileName ? { fileName: cvFileName } : {}),
+      ...(deps?.aiApiKey ? { apiKey: deps.aiApiKey } : {}),
+      ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+
+    if (!extracted.ok) {
+      return Response.json(
+        { ok: false, error: extracted.error },
+        { status: 400, headers: { "cache-control": "no-store" } },
+      );
+    }
+
+    const cvResult = await applyExtractedCvToSession({
+      sessionId,
+      ...(phone ? { seekerPhone: phone } : {}),
+      channel,
+      ...(extracted.fileName ? { fileName: extracted.fileName } : {}),
+      summary: extracted.summary,
+      skills: extracted.skills,
+      schools: extracted.schools,
+      employers: extracted.employers,
+      ...(deps?.aiApiKey ? { aiApiKey: deps.aiApiKey } : {}),
+      ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+
+    await Promise.all([
+      persistVouchStore(),
+      persistBrainSession(cvResult.sessionId, deps?.writeJson),
+      persistRedactedTurns(deps?.writeJson),
+    ]);
+
+    const { realReferrerDispatch: _internalDispatch, ...publicResult } = cvResult;
+    return Response.json(
+      {
+        ...publicResult,
+        cvExtracted: true,
+        extractionSource: extracted.source,
+        extractedSkills: extracted.skills,
+      },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const req: BrainRequest = {
+    sessionId,
+    message,
+    role: raw["role"] === "referrer" ? "referrer" : "seeker",
+    channel,
+  };
+  if (typeof raw["messageId"] === "string") {
+    req.messageId = raw["messageId"];
+  }
   if (phone) {
     req.seekerPhone = phone;
   }
@@ -104,7 +175,16 @@ export async function handleBrainPost(
   if (jobMeta.blocked) req.resolvedJobBlocked = true;
 
   const baseResult = processBrainMessage(req);
-  const enriched = await enrichBrainResponseWithAI(req, baseResult);
+  const enriched = await enrichBrainResponseWithAI(
+    req,
+    baseResult,
+    deps?.aiApiKey || deps?.fetchImpl
+      ? {
+          ...(deps?.aiApiKey ? { apiKey: deps.aiApiKey } : {}),
+          ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        }
+      : undefined,
+  );
   const { realReferrerDispatch: _internalDispatch, ...publicResult } = enriched;
 
   await Promise.all([

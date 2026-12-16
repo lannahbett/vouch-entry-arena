@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { extractCvFromAttachmentUrl } from "@/lib/cv-reader";
 import { detectReferrerDecisionIntent, extractFirstUrl } from "@/lib/freetext-parser";
 import { resolveJobMetadataFromUrl, type ResolvedJobMetadata } from "@/lib/job-resolver";
 import { parseLinqWebhookPayload, sendLinqReply, verifyLinqWebhookSignature } from "@/lib/linq";
 import { getServerEnv, hasServerEnv } from "@/lib/server-env";
 import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
 import {
+  applyExtractedCvToSession,
   enrichBrainResponseWithAI,
   handleRealReferrerDecision,
   hydrateBrainSession,
@@ -89,7 +91,12 @@ export async function handleLinqWebhookPost(
   }
 
   // Acknowledge non-inbound or outbound events cleanly without replying
-  if (parsed.eventType !== "message.received" || parsed.isFromMe || !parsed.text) {
+  const hasAttachments = Boolean(parsed.attachments && parsed.attachments.length > 0);
+  if (
+    parsed.eventType !== "message.received" ||
+    parsed.isFromMe ||
+    (!parsed.text && !hasAttachments)
+  ) {
     return Response.json(
       { ok: true, ignored: true, eventType: parsed.eventType, eventId: parsed.eventId },
       { status: 200, headers: { "cache-control": "no-store" } },
@@ -207,22 +214,94 @@ export async function handleLinqWebhookPost(
       : Promise.resolve<ResolvedJobMetadata>({}),
   ]);
 
-  const brainReq = {
-    sessionId,
-    message: parsed.text,
-    role: "seeker" as const,
-    channel: "linq" as const,
-    messageId: parsed.eventId,
-    ...(parsed.chatId ? { seekerChatId: parsed.chatId } : {}),
-    ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
-    ...(jobMeta.title ? { resolvedJobTitle: jobMeta.title } : {}),
-    ...(jobMeta.company ? { resolvedJobCompany: jobMeta.company } : {}),
-    ...(jobMeta.blocked ? { resolvedJobBlocked: true } : {}),
-  };
-  const baseBrainResult = processBrainMessage(brainReq);
-  const brainResult = baseBrainResult.duplicate
-    ? baseBrainResult
-    : await enrichBrainResponseWithAI(brainReq, baseBrainResult);
+  // If the seeker attached a PDF/text CV over iMessage, extract skills/background & run AI fit check!
+  const cvAttachment = parsed.attachments?.find((a) => {
+    const mime = (a.mimeType ?? "").toLowerCase();
+    const name = (a.filename ?? "").toLowerCase();
+    return (
+      mime.includes("pdf") ||
+      mime.includes("text/plain") ||
+      name.endsWith(".pdf") ||
+      name.endsWith(".txt") ||
+      (!mime && !name)
+    );
+  });
+
+  let brainResult;
+  if (cvAttachment && !parsed.text) {
+    const extracted = await extractCvFromAttachmentUrl({
+      url: cvAttachment.url,
+      ...(cvAttachment.mimeType ? { mimeType: cvAttachment.mimeType } : {}),
+      ...(cvAttachment.filename ? { fileName: cvAttachment.filename } : {}),
+      ...(apiKey ? { linqApiKey: apiKey } : {}),
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+    if (extracted.ok) {
+      brainResult = await applyExtractedCvToSession({
+        sessionId,
+        ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
+        channel: "linq",
+        ...(extracted.fileName ? { fileName: extracted.fileName } : {}),
+        summary: extracted.summary,
+        skills: extracted.skills,
+        schools: extracted.schools,
+        employers: extracted.employers,
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+      });
+    } else {
+      brainResult = {
+        ok: true as const,
+        sessionId,
+        stage: "awaiting_job" as const,
+        replies: [
+          `I received your attachment, but couldn't read it (${extracted.error}). Please send a PDF under 4 MB or text "SKILLS: ..." instead.`,
+        ],
+        simulation: false,
+        privacyNotice: "Contact details remain private until a verified employee replies YES.",
+      };
+    }
+  } else {
+    // If both CV attachment and text (e.g. a job link!) were sent together, extract CV first then evaluate text
+    if (cvAttachment) {
+      const extracted = await extractCvFromAttachmentUrl({
+        url: cvAttachment.url,
+        ...(cvAttachment.mimeType ? { mimeType: cvAttachment.mimeType } : {}),
+        ...(cvAttachment.filename ? { fileName: cvAttachment.filename } : {}),
+        ...(apiKey ? { linqApiKey: apiKey } : {}),
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+      });
+      if (extracted.ok) {
+        await applyExtractedCvToSession({
+          sessionId,
+          ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
+          channel: "linq",
+          ...(extracted.fileName ? { fileName: extracted.fileName } : {}),
+          summary: extracted.summary,
+          skills: extracted.skills,
+          schools: extracted.schools,
+          employers: extracted.employers,
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        });
+      }
+    }
+
+    const brainReq = {
+      sessionId,
+      message: parsed.text,
+      role: "seeker" as const,
+      channel: "linq" as const,
+      messageId: parsed.eventId,
+      ...(parsed.chatId ? { seekerChatId: parsed.chatId } : {}),
+      ...(parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : {}),
+      ...(jobMeta.title ? { resolvedJobTitle: jobMeta.title } : {}),
+      ...(jobMeta.company ? { resolvedJobCompany: jobMeta.company } : {}),
+      ...(jobMeta.blocked ? { resolvedJobBlocked: true } : {}),
+    };
+    const baseBrainResult = processBrainMessage(brainReq);
+    brainResult = baseBrainResult.duplicate
+      ? baseBrainResult
+      : await enrichBrainResponseWithAI(brainReq, baseBrainResult);
+  }
 
   if (brainResult.duplicate) {
     return Response.json(

@@ -36,10 +36,36 @@ function Profile() {
   const [skills, setSkills] = useState("");
   const [cvSummary, setCvSummary] = useState("");
   const [cvFileName, setCvFileName] = useState("");
+  const [cvPdfBase64, setCvPdfBase64] = useState("");
+  const [cvMimeType, setCvMimeType] = useState("application/pdf");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) {
+      setCvFileName("");
+      setCvPdfBase64("");
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setErrorMessage("Please choose a PDF or TXT file under 4 MB.");
+      e.target.value = "";
+      return;
+    }
+    setErrorMessage("");
+    setCvFileName(file.name);
+    setCvMimeType(file.type || "application/pdf");
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      setCvPdfBase64(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  }
 
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -57,11 +83,14 @@ function Profile() {
           skills,
           cvSummary,
           ...(cvFileName ? { cvFileName } : {}),
+          ...(cvPdfBase64 ? { cvPdfBase64, cvMimeType } : {}),
         }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
+        cvExtracted?: boolean;
+        extractedSkills?: string[];
         skillsCount?: number;
         schoolsCount?: number;
       };
@@ -69,9 +98,16 @@ function Profile() {
         setErrorMessage(data.error ?? "Could not save your profile. Please check your number.");
         return;
       }
+      const extractedNote =
+        data.cvExtracted && data.extractedSkills && data.extractedSkills.length > 0
+          ? ` Extracted from your PDF: ${data.extractedSkills.slice(0, 6).join(", ")} (raw PDF discarded for privacy).`
+          : data.cvExtracted
+            ? " Your CV was read and the raw PDF was discarded immediately for privacy."
+            : "";
       setStatusMessage(
-        `Saved! Your Smarter Fit score and connector matches will now use your ${data.skillsCount ?? 0} saved skill(s) and extra background.`,
+        `Saved! Your Smarter Fit score and connector matches now use your ${data.skillsCount ?? 0} saved skill(s) and background.${extractedNote}`,
       );
+      setCvPdfBase64("");
     } catch {
       setErrorMessage("Network error while saving your profile. Please try again.");
     } finally {
@@ -162,16 +198,17 @@ function Profile() {
           />
         </label>
         <label className="block text-sm font-medium">
-          CV (PDF, optional)
+          CV (PDF, optional — max 4 MB)
           <input
             type="file"
             accept="application/pdf,.txt"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              setCvFileName(file ? file.name : "");
-            }}
+            onChange={handleFileChange}
             className={`${field} mt-1`}
           />
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">
+            Vouch reads your skills, schools, and projects from the PDF, then discards the raw PDF
+            immediately for privacy.
+          </span>
         </label>
         <label className="block text-sm font-medium">
           Short CV summary or key projects
