@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Check, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { AlertTriangle, Check, Trash2, X } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { API } from "@/lib/vouch-data";
 
@@ -41,21 +41,31 @@ function Profile() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [warningMessage, setWarningMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function clearSelectedFile() {
+    setCvFileName("");
+    setCvPdfBase64("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) {
-      setCvFileName("");
-      setCvPdfBase64("");
+      clearSelectedFile();
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
       setErrorMessage("Please choose a PDF or TXT file under 4 MB.");
-      e.target.value = "";
+      clearSelectedFile();
       return;
     }
     setErrorMessage("");
+    setWarningMessage("");
     setCvFileName(file.name);
     setCvMimeType(file.type || "application/pdf");
     const reader = new FileReader();
@@ -70,6 +80,7 @@ function Profile() {
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErrorMessage("");
+    setWarningMessage("");
     setStatusMessage("");
     setSaving(true);
     try {
@@ -90,11 +101,17 @@ function Profile() {
         ok?: boolean;
         error?: string;
         cvExtracted?: boolean;
+        cvWarning?: string;
+        needsPaste?: boolean;
         extractedSkills?: string[];
         skillsCount?: number;
         schoolsCount?: number;
       };
       if (!res.ok || !data.ok) {
+        if (data.needsPaste) {
+          // Clear the unreadable PDF so the user can paste their CV text and retry immediately
+          clearSelectedFile();
+        }
         setErrorMessage(data.error ?? "Could not save your profile. Please check your number.");
         return;
       }
@@ -107,7 +124,12 @@ function Profile() {
       setStatusMessage(
         `Saved! Your Smarter Fit score and connector matches now use your ${data.skillsCount ?? 0} saved skill(s) and background.${extractedNote}`,
       );
-      setCvPdfBase64("");
+      if (data.cvWarning) {
+        setWarningMessage(
+          `Your details were saved, but we couldn't read the attached PDF: ${data.cvWarning}`,
+        );
+      }
+      clearSelectedFile();
     } catch {
       setErrorMessage("Network error while saving your profile. Please try again.");
     } finally {
@@ -200,11 +222,24 @@ function Profile() {
         <label className="block text-sm font-medium">
           CV (PDF, optional — max 4 MB)
           <input
+            ref={fileInputRef}
             type="file"
             accept="application/pdf,.txt"
             onChange={handleFileChange}
             className={`${field} mt-1`}
           />
+          {cvFileName && (
+            <span className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="truncate">Attached: {cvFileName}</span>
+              <button
+                type="button"
+                onClick={clearSelectedFile}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium text-foreground hover:bg-muted"
+              >
+                <X className="h-3 w-3" /> Remove file
+              </button>
+            </span>
+          )}
           <span className="mt-1 block text-xs font-normal text-muted-foreground">
             Vouch reads your skills, schools, and projects from the PDF, then discards the raw PDF
             immediately for privacy.
@@ -223,6 +258,14 @@ function Profile() {
         {errorMessage && (
           <p role="alert" className="text-sm font-medium text-destructive">
             {errorMessage}
+          </p>
+        )}
+        {warningMessage && (
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {warningMessage}
           </p>
         )}
         {statusMessage && (

@@ -977,5 +977,69 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     const freeProRes = processBrainMessage({ sessionId: "v055-free-pro", message: "PRO" });
     expect(freeProRes.replies[0]).toContain("coming soon");
     expect(freeProRes.replies[0]).not.toContain("$5");
+
+    // 5. /api/profile preserves manually typed schools/employers/skills even when an attached PDF is unreadable
+    const partialSaveRes = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: "+36309991122",
+          schools: "BME",
+          employers: "Roche",
+          skills: "Python, Data Analysis",
+          cvPdfBase64: compressedBase64,
+          cvFileName: "canva-export.pdf",
+        }),
+      }),
+      { apiKey: "test-key", fetchImpl: failingGeminiFetch },
+    );
+    expect(partialSaveRes.status).toBe(200);
+    const partialBody = (await partialSaveRes.json()) as {
+      ok: boolean;
+      saved: boolean;
+      cvExtracted: boolean;
+      cvWarning?: string;
+      skillsCount: number;
+      schoolsCount: number;
+      employersCount: number;
+    };
+    expect(partialBody.ok).toBe(true);
+    expect(partialBody.saved).toBe(true);
+    expect(partialBody.cvExtracted).toBe(false);
+    expect(partialBody.cvWarning).toContain("paste your CV text");
+    expect(partialBody.schoolsCount).toBe(1);
+    expect(partialBody.employersCount).toBe(1);
+    expect(partialBody.skillsCount).toBe(2);
+
+    // Confirm the saved manual details actually persisted in store
+    const checkSaved = (await (
+      await handleProfileGet(new Request("http://localhost/api/profile?phone=%2B36309991122"))
+    ).json()) as {
+      found: boolean;
+      profile: { schools: string[]; employers: string[]; skills: string[] };
+    };
+    expect(checkSaved.found).toBe(true);
+    expect(checkSaved.profile.schools).toContain("BME");
+    expect(checkSaved.profile.employers).toContain("Roche");
+    expect(checkSaved.profile.skills).toContain("Python");
+
+    // Uploading ONLY an unreadable PDF with zero manual fields returns 400 + needsPaste
+    const pdfOnlyFail = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: "+36309991133",
+          cvPdfBase64: compressedBase64,
+          cvFileName: "canva-export.pdf",
+        }),
+      }),
+      { apiKey: "test-key", fetchImpl: failingGeminiFetch },
+    );
+    expect(pdfOnlyFail.status).toBe(400);
+    const pdfOnlyBody = (await pdfOnlyFail.json()) as { ok: boolean; needsPaste?: boolean };
+    expect(pdfOnlyBody.ok).toBe(false);
+    expect(pdfOnlyBody.needsPaste).toBe(true);
   });
 });

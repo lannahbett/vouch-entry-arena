@@ -102,12 +102,52 @@ export async function handleProfilePost(
       ? raw["cvFileName"].trim().slice(0, 120)
       : undefined;
 
+  const manualName = typeof raw["name"] === "string" ? raw["name"].trim() : "";
+  const manualSchools = (
+    typeof raw["schools"] === "string"
+      ? raw["schools"].split(",")
+      : Array.isArray(raw["schools"])
+        ? (raw["schools"] as string[])
+        : []
+  )
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+  const manualEmployers = (
+    typeof raw["employers"] === "string"
+      ? raw["employers"].split(",")
+      : Array.isArray(raw["employers"])
+        ? (raw["employers"] as string[])
+        : []
+  )
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+  const manualSkills = (
+    typeof raw["skills"] === "string"
+      ? raw["skills"].split(",")
+      : Array.isArray(raw["skills"])
+        ? (raw["skills"] as string[])
+        : []
+  )
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+  const manualSummary = typeof raw["cvSummary"] === "string" ? raw["cvSummary"].trim() : "";
+  const hasManualData =
+    Boolean(manualName) ||
+    manualSchools.length > 0 ||
+    manualEmployers.length > 0 ||
+    manualSkills.length > 0 ||
+    manualSummary.length > 0;
+
   let extractedSkills: string[] = [];
   let extractedSchools: string[] = [];
   let extractedEmployers: string[] = [];
   let extractedSummary = "";
   let extractionSource: "ai_pdf" | "text_fallback" | undefined;
   let modelUsed: string | undefined;
+  let cvExtracted = false;
+  let cvWarning: string | undefined;
+  let needsPaste = false;
+  let aiError: string | undefined;
 
   if (cvPdfBase64) {
     const extracted = await extractCvFromBase64({
@@ -118,43 +158,32 @@ export async function handleProfilePost(
       ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     });
     if (!extracted.ok) {
-      return Response.json(
-        {
-          ok: false,
-          error: extracted.error,
-          ...(extracted.needsPaste ? { needsPaste: true } : {}),
-          ...(extracted.aiError ? { aiError: extracted.aiError } : {}),
-        },
-        { status: 400, headers: { "cache-control": "no-store" } },
-      );
+      // Never throw away manually typed schools/employers/skills/summary just because a PDF was unreadable!
+      if (!hasManualData) {
+        return Response.json(
+          {
+            ok: false,
+            error: extracted.error,
+            ...(extracted.needsPaste ? { needsPaste: true } : {}),
+            ...(extracted.aiError ? { aiError: extracted.aiError } : {}),
+          },
+          { status: 400, headers: { "cache-control": "no-store" } },
+        );
+      }
+      cvWarning = extracted.error;
+      needsPaste = Boolean(extracted.needsPaste);
+      aiError = extracted.aiError;
+    } else {
+      cvExtracted = true;
+      extractedSkills = extracted.skills;
+      extractedSchools = extracted.schools;
+      extractedEmployers = extracted.employers;
+      extractedSummary = extracted.summary;
+      extractionSource = extracted.source;
+      modelUsed = extracted.modelUsed;
     }
-    extractedSkills = extracted.skills;
-    extractedSchools = extracted.schools;
-    extractedEmployers = extracted.employers;
-    extractedSummary = extracted.summary;
-    extractionSource = extracted.source;
-    modelUsed = extracted.modelUsed;
   }
 
-  const manualSchools =
-    typeof raw["schools"] === "string"
-      ? raw["schools"].split(",")
-      : Array.isArray(raw["schools"])
-        ? (raw["schools"] as string[])
-        : [];
-  const manualEmployers =
-    typeof raw["employers"] === "string"
-      ? raw["employers"].split(",")
-      : Array.isArray(raw["employers"])
-        ? (raw["employers"] as string[])
-        : [];
-  const manualSkills =
-    typeof raw["skills"] === "string"
-      ? raw["skills"].split(",")
-      : Array.isArray(raw["skills"])
-        ? (raw["skills"] as string[])
-        : [];
-  const manualSummary = typeof raw["cvSummary"] === "string" ? raw["cvSummary"].trim() : "";
   const combinedSummary = [manualSummary, extractedSummary]
     .filter(Boolean)
     .join("\n\n")
@@ -164,12 +193,12 @@ export async function handleProfilePost(
 
   const saved = upsertSeekerProfile({
     key,
-    ...(typeof raw["name"] === "string" ? { name: raw["name"] } : {}),
+    ...(manualName ? { name: manualName } : {}),
     schools: [...manualSchools, ...extractedSchools],
     employers: [...manualEmployers, ...extractedEmployers],
     skills: [...manualSkills, ...extractedSkills],
     ...(combinedSummary ? { cvSummary: combinedSummary } : {}),
-    ...(cvFileName ? { cvFileName } : {}),
+    ...(cvExtracted && cvFileName ? { cvFileName } : {}),
   });
 
   if (!saved) {
@@ -185,7 +214,10 @@ export async function handleProfilePost(
     {
       ok: true,
       saved: true,
-      cvExtracted: Boolean(cvPdfBase64),
+      cvExtracted,
+      ...(cvWarning ? { cvWarning } : {}),
+      ...(needsPaste ? { needsPaste: true } : {}),
+      ...(aiError ? { aiError } : {}),
       ...(extractionSource ? { extractionSource } : {}),
       ...(modelUsed ? { modelUsed } : {}),
       extractedSkills,
