@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { extractCvFromBase64 } from "@/lib/cv-reader";
+import { checkRateLimit, getClientRateKey } from "@/lib/rate-limit";
+import { signJsonToken, verifyJsonToken } from "@/lib/signed-token";
 import {
   deleteSeekerProfile,
   getProEntitlement,
@@ -8,6 +10,41 @@ import {
   persistVouchStore,
   upsertSeekerProfile,
 } from "@/lib/vouch-store";
+
+type ProfileAccessPayload = {
+  kind: "profile_access";
+  key: string;
+  exp: number;
+};
+
+function normalizeProfileKeyForToken(raw: string): string {
+  const digits = raw.replace(/[^\d+]/g, "");
+  return digits.length >= 7 ? digits : raw.trim().toLowerCase();
+}
+
+export async function createProfileAccessToken(
+  key: string,
+  nowMs: number = Date.now(),
+): Promise<string> {
+  const payload: ProfileAccessPayload = {
+    kind: "profile_access",
+    key: normalizeProfileKeyForToken(key),
+    exp: nowMs + 24 * 60 * 60 * 1000,
+  };
+  return signJsonToken(payload);
+}
+
+async function hasValidProfileToken(
+  token: string | null,
+  key: string,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  if (!token) return false;
+  const payload = await verifyJsonToken<ProfileAccessPayload>(token);
+  if (!payload || payload.kind !== "profile_access") return false;
+  if (typeof payload.exp !== "number" || payload.exp < nowMs) return false;
+  return payload.key === normalizeProfileKeyForToken(key);
+}
 
 export async function handleProfileGet(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -30,17 +67,26 @@ export async function handleProfileGet(request: Request): Promise<Response> {
     );
   }
 
+  const token =
+    url.searchParams.get("token") ??
+    request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
+    null;
+  const authenticated = await hasValidProfileToken(token, key);
+
+  // Privacy/IDOR protection: never expose free-text CV summary, name, or filename without a signed token
   return Response.json(
     {
       ok: true,
       found: true,
+      authenticated,
       profile: {
         schools: profile.schools,
         employers: profile.employers,
         skills: profile.skills,
-        ...(profile.name ? { name: profile.name } : {}),
-        ...(profile.cvSummary ? { cvSummary: profile.cvSummary } : {}),
-        ...(profile.cvFileName ? { cvFileName: profile.cvFileName } : {}),
+        hasCvSummary: Boolean(profile.cvSummary),
+        ...(authenticated && profile.name ? { name: profile.name } : {}),
+        ...(authenticated && profile.cvSummary ? { cvSummary: profile.cvSummary } : {}),
+        ...(authenticated && profile.cvFileName ? { cvFileName: profile.cvFileName } : {}),
         updatedAt: new Date(profile.updatedAt).toISOString(),
       },
       pro,
@@ -150,6 +196,29 @@ export async function handleProfilePost(
   let aiError: string | undefined;
 
   if (cvPdfBase64) {
+    const clientKey = await getClientRateKey(request);
+    const pdfLimit = await checkRateLimit({
+      namespace: "profile-pdf",
+      key: clientKey,
+      limit: 12,
+      windowSeconds: 3600,
+    });
+    if (!pdfLimit.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error: "Too many CV uploads from this device. Please try again in an hour.",
+        },
+        {
+          status: 429,
+          headers: {
+            "cache-control": "no-store",
+            "retry-after": String(pdfLimit.retryAfterSeconds),
+          },
+        },
+      );
+    }
+
     const extracted = await extractCvFromBase64({
       base64Data: cvPdfBase64,
       mimeType: cvMimeType,
@@ -209,11 +278,13 @@ export async function handleProfilePost(
   }
 
   await persistVouchStore();
+  const profileToken = await createProfileAccessToken(key);
 
   return Response.json(
     {
       ok: true,
       saved: true,
+      profileToken,
       cvExtracted,
       ...(cvWarning ? { cvWarning } : {}),
       ...(needsPaste ? { needsPaste: true } : {}),

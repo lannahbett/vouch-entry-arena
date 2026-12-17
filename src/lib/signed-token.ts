@@ -3,6 +3,7 @@
  * Used so work-email verification and consent links survive Cloudflare Worker isolate restarts.
  */
 
+import { isTestRuntime } from "./persistent-store";
 import { getServerEnv } from "./server-env";
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -32,14 +33,29 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+function isProductionBuild(): boolean {
+  if (isTestRuntime()) return false;
+  if (typeof process !== "undefined" && process.env) {
+    return process.env["NODE_ENV"] === "production";
+  }
+  return true;
+}
+
 export function getSigningSecret(override?: string): string {
-  return (
+  const configured =
     override?.trim() ||
     getServerEnv("VOUCH_SIGNING_SECRET") ||
     getServerEnv("LINQ_WEBHOOK_SECRET") ||
-    getServerEnv("LINQ_API_KEY") ||
-    "vouch-local-dev-signing-secret"
-  );
+    getServerEnv("LINQ_API_KEY");
+  if (configured) return configured;
+
+  // Fail closed in production so signed tokens never fall back to a hardcoded dev literal
+  if (isProductionBuild()) {
+    throw new Error(
+      "Signing secret is not configured (set VOUCH_SIGNING_SECRET or LINQ_WEBHOOK_SECRET).",
+    );
+  }
+  return "vouch-local-dev-signing-secret";
 }
 
 async function hmacSha256(data: string, secret: string): Promise<Uint8Array> {

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { checkRateLimit, getClientRateKey } from "@/lib/rate-limit";
 import { redactText } from "@/lib/vouch-engine";
 import {
   getUserFeedbackList,
@@ -52,6 +53,29 @@ export async function handleFeedbackPost(request: Request): Promise<Response> {
     return Response.json(
       { ok: false, error: "Please write at least a few words of feedback." },
       { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+  if (message.length > 1000) {
+    return Response.json(
+      { ok: false, error: "Feedback must be 1,000 characters or fewer." },
+      { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const clientKey = await getClientRateKey(request);
+  const rl = await checkRateLimit({
+    namespace: "feedback",
+    key: clientKey,
+    limit: 15,
+    windowSeconds: 3600,
+  });
+  if (!rl.allowed) {
+    return Response.json(
+      { ok: false, error: "Too many feedback submissions. Please try again later." },
+      {
+        status: 429,
+        headers: { "cache-control": "no-store", "retry-after": String(rl.retryAfterSeconds) },
+      },
     );
   }
 

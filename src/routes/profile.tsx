@@ -79,6 +79,13 @@ function Profile() {
 
   async function handleSave(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const cleanPhone = phone.trim();
+    if (!cleanPhone.startsWith("+") || cleanPhone.replace(/\D/g, "").length < 8) {
+      setErrorMessage(
+        "Please include your country code starting with + (e.g. +1 415 555 0199, +36..., or +92...) so this matches your text thread.",
+      );
+      return;
+    }
     setErrorMessage("");
     setWarningMessage("");
     setStatusMessage("");
@@ -188,8 +195,8 @@ function Profile() {
             className={`${field} mt-1`}
           />
           <span className="mt-1 block text-xs font-normal text-muted-foreground">
-            Links this profile to your iMessage/SMS thread so TIPS and matching use your real
-            background.
+            Include country code (e.g. +1, +36, +92) so this links cleanly to your iMessage/SMS
+            thread.
           </span>
         </label>
         <label className="block text-sm font-medium">

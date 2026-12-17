@@ -104,6 +104,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.6.1",
+    date: "December 17, 2026",
+    title: "Security Hardening & UX Polish",
+    fromFeedback: true,
+    items: [
+      "Hardened /api/profile privacy (IDOR defense): unauthenticated GET no longer exposes free-text CV summaries, names, or filenames; POST issues a signed 24h profile access token.",
+      "Added privacy-safe Upstash IP rate limiting across PDF uploads, Fit Card actions, feedback (1,000-char cap), and 6-digit email OTP verification (5-attempt lockout).",
+      "Hardened token & network security: fail-closed production signing secret, 7-day expiry on YES consent handoff links, SSRF redirect validation in job-link fetching, and strict HTTP security headers.",
+      "Streamlined top navigation to 5 core paths, added HR/Talent Sourcer compliance role check + Android-inclusive SMS copy on /refer, jump-to-Fit-Report pill on /try, E.164 check on /profile, and 1-click Copy for Talent Sourcer on /card/$id.",
+    ],
+  },
+  {
     version: "v0.6",
     date: "December 17, 2026",
     title: "Compliance-First Talent Sourcing & Shareable Fit Cards",

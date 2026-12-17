@@ -3,6 +3,7 @@ import { extractCvFromBase64 } from "@/lib/cv-reader";
 import { extractFirstUrl } from "@/lib/freetext-parser";
 import { resolveJobMetadataFromUrl, type ResolvedJobMetadata } from "@/lib/job-resolver";
 import type { readPersistentJson, writePersistentJson } from "@/lib/persistent-store";
+import { checkRateLimit, getClientRateKey } from "@/lib/rate-limit";
 import {
   applyExtractedCvToSession,
   attachShareableFitCard,
@@ -93,6 +94,29 @@ export async function handleBrainPost(
 
   // Handle direct PDF/text CV upload inside /try or API clients
   if (cvPdfBase64 && !message.trim()) {
+    const clientKey = await getClientRateKey(request);
+    const pdfLimit = await checkRateLimit({
+      namespace: "brain-pdf",
+      key: clientKey,
+      limit: 12,
+      windowSeconds: 3600,
+    });
+    if (!pdfLimit.allowed) {
+      return Response.json(
+        {
+          ok: false,
+          error: "Too many CV uploads from this device. Please try again in an hour.",
+        },
+        {
+          status: 429,
+          headers: {
+            "cache-control": "no-store",
+            "retry-after": String(pdfLimit.retryAfterSeconds),
+          },
+        },
+      );
+    }
+
     await Promise.all([
       hydrateVouchStore(),
       hydrateBrainSession(sessionId, deps?.readJson),

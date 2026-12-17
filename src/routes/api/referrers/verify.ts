@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { checkRateLimit, getClientRateKey } from "@/lib/rate-limit";
 import { verifyReferrerCodeStateless } from "@/lib/vouch-store";
 
 export async function handleReferrerVerifyPost(
@@ -33,6 +34,31 @@ export async function handleReferrerVerifyPost(
     return Response.json(
       { ok: false, error: "referrerId and verification code are required." },
       { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  // Brute-force protection: max 5 verification attempts per referrerId + IP in 15 minutes
+  const clientKey = await getClientRateKey(request);
+  const otpLimit = await checkRateLimit({
+    namespace: "otp-verify",
+    key: `${referrerId.trim()}:${clientKey}`,
+    limit: 5,
+    windowSeconds: 900,
+    ...(nowMs !== undefined ? { nowMs } : {}),
+  });
+  if (!otpLimit.allowed) {
+    return Response.json(
+      {
+        ok: false,
+        error: "Too many verification attempts. Please request a fresh verification code.",
+      },
+      {
+        status: 429,
+        headers: {
+          "cache-control": "no-store",
+          "retry-after": String(otpLimit.retryAfterSeconds),
+        },
+      },
     );
   }
 

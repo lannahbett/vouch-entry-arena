@@ -685,7 +685,12 @@ export function resolveReferralRequest(
 /**
  * Consent-gated candidate handoff lookup: ONLY returns seeker details after explicit YES.
  */
-export function getConsentHandoffByToken(token: string): {
+const HANDOFF_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function getConsentHandoffByToken(
+  token: string,
+  nowMs: number = Date.now(),
+): {
   seekerName: string;
   seekerSchool: string;
   seekerEmployer: string;
@@ -695,11 +700,16 @@ export function getConsentHandoffByToken(token: string): {
   jobUrl?: string;
   fitPercent: number;
   strengths: string[];
+  expiresAt: string;
 } | null {
   const clean = token.trim();
   if (!clean) return null;
   for (const req of referralRequests.values()) {
     if (req.handoffToken === clean && req.status === "approved") {
+      const issuedAt = req.repliedAt ?? req.createdAt;
+      if (nowMs - issuedAt > HANDOFF_TTL_MS) {
+        return null;
+      }
       const data: {
         seekerName: string;
         seekerSchool: string;
@@ -710,6 +720,7 @@ export function getConsentHandoffByToken(token: string): {
         jobUrl?: string;
         fitPercent: number;
         strengths: string[];
+        expiresAt: string;
       } = {
         seekerName: req.seekerName,
         seekerSchool: req.seekerSchool,
@@ -718,6 +729,7 @@ export function getConsentHandoffByToken(token: string): {
         jobCompany: req.jobCompany,
         fitPercent: req.fitPercent,
         strengths: req.strengths,
+        expiresAt: new Date(issuedAt + HANDOFF_TTL_MS).toISOString(),
       };
       if (req.seekerPhone) data.seekerPhone = req.seekerPhone;
       if (req.jobUrl) data.jobUrl = req.jobUrl;

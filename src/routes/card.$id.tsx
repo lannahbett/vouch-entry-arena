@@ -26,6 +26,8 @@ function FitCardPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [actionResult, setActionResult] = useState("");
+  const [lastAction, setLastAction] = useState<"FLAG" | "YES" | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -78,6 +80,8 @@ function FitCardPage() {
         return;
       }
       if (data.card) setCard(data.card);
+      setLastAction(action);
+      setCopiedLink(false);
       setActionResult(data.message ?? "Recorded.");
     } catch {
       setError("Network error while sending your response.");
@@ -209,9 +213,27 @@ function FitCardPage() {
               </p>
             )}
             {actionResult && (
-              <p className="mt-4 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
-                {actionResult}
-              </p>
+              <div className="mt-4 space-y-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
+                <p>{actionResult}</p>
+                {lastAction === "FLAG" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareLink =
+                        typeof window !== "undefined"
+                          ? window.location.href
+                          : `https://vouch-entry-arena.lovable.app/card/${card.id}`;
+                      void navigator.clipboard?.writeText(shareLink);
+                      setCopiedLink(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground"
+                  >
+                    {copiedLink
+                      ? "Copied link for your Talent Sourcer!"
+                      : "Copy anonymized link for Talent Sourcer"}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

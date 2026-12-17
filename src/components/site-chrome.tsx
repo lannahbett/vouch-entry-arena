@@ -1,14 +1,11 @@
 import { Link } from "@tanstack/react-router";
 
 const NAV = [
-  { to: "/try", label: "Get a referral" },
-  { to: "/refer", label: "Become a referrer" },
-  { to: "/employers", label: "For employers" },
+  { to: "/try", label: "Try it" },
+  { to: "/refer", label: "For insiders" },
+  { to: "/employers", label: "For talent sourcers" },
   { to: "/companies", label: "Companies" },
-  { to: "/story", label: "Why Vouch" },
   { to: "/pricing", label: "Pricing" },
-  { to: "/faq", label: "FAQ" },
-  { to: "/mirror", label: "Live mirror" },
 ] as const;
 
 export function Logo() {
@@ -37,13 +34,21 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <Link to="/try" className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground md:hidden">
+        <Link
+          to="/try"
+          className="rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground md:hidden"
+        >
           Try it
         </Link>
       </div>
       <nav className="flex gap-1 overflow-x-auto px-4 pb-2 md:hidden">
         {NAV.map((n) => (
-          <Link key={n.to} to={n.to} className="shrink-0 rounded-full px-3 py-1 text-xs text-muted-foreground" activeProps={{ className: "bg-secondary text-foreground" }}>
+          <Link
+            key={n.to}
+            to={n.to}
+            className="shrink-0 rounded-full px-3 py-1 text-xs text-muted-foreground"
+            activeProps={{ className: "bg-secondary text-foreground" }}
+          >
             {n.label}
           </Link>
         ))}
@@ -67,10 +72,29 @@ export function SiteFooter() {
         </div>
         <div className="space-y-1">
           <p className="font-medium text-foreground">Something wrong?</p>
-          <p>Text REPORT at any time, or <Link to="/profile" className="underline">delete your data</Link>.</p>
           <p>
-            <Link to="/faq" className="underline">FAQ</Link> ·{" "}
-            <Link to="/changelog" className="underline">Changelog</Link>
+            Text REPORT at any time, or{" "}
+            <Link to="/profile" className="underline">
+              delete your data
+            </Link>
+            .
+          </p>
+          <p>
+            <Link to="/story" className="underline">
+              Why Vouch
+            </Link>{" "}
+            ·{" "}
+            <Link to="/mirror" className="underline">
+              Live mirror
+            </Link>{" "}
+            ·{" "}
+            <Link to="/faq" className="underline">
+              FAQ
+            </Link>{" "}
+            ·{" "}
+            <Link to="/changelog" className="underline">
+              Changelog
+            </Link>
           </p>
           <p>Built for Merry Shipmas 2026 🎄</p>
         </div>

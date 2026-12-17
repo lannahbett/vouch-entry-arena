@@ -330,9 +330,30 @@ export function deriveCompanyFromAtsHost(host: string): string | undefined {
   return undefined;
 }
 
+function isAllowedJobHost(host: string): boolean {
+  const clean = host.toLowerCase().replace(/^www\./, "");
+  // Reject IP literals, localhost, and private internal hostnames (SSRF defense)
+  if (
+    !clean ||
+    clean === "localhost" ||
+    clean.endsWith(".localhost") ||
+    clean.endsWith(".local") ||
+    clean.endsWith(".internal") ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(clean) ||
+    clean.includes(":")
+  ) {
+    return false;
+  }
+  const isBoard = FETCHABLE_JOB_BOARDS.some((b) => clean === b || clean.endsWith(`.${b}`));
+  const isCareers =
+    (clean.startsWith("careers.") || clean.startsWith("jobs.")) && clean.split(".").length >= 3;
+  return isBoard || isCareers;
+}
+
 /**
  * Fetches public job page metadata (title + company) for supported job hosts only (SSRF-safe).
- * Automatically rewrites LinkedIn `?currentJobId=<id>` links to the public `/jobs/view/<id>/` page.
+ * Automatically rewrites LinkedIn `?currentJobId=<id>` links to the public `/jobs/view/<id>/` page
+ * and validates any redirect targets against the same job-host allowlist.
  */
 export async function resolveJobMetadataFromUrl(
   rawUrl: string,
@@ -350,9 +371,7 @@ export async function resolveJobMetadataFromUrl(
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-  const isBoard = FETCHABLE_JOB_BOARDS.some((b) => host === b || host.endsWith(`.${b}`));
-  const isCareers = host.startsWith("careers.") || host.startsWith("jobs.");
-  if (!isBoard && !isCareers) {
+  if (!isAllowedJobHost(host)) {
     return {};
   }
 
@@ -377,28 +396,52 @@ export async function resolveJobMetadataFromUrl(
     };
   }
 
-  const targetUrl = linkedIn.canonicalUrl ?? parsed.toString();
+  let targetUrl = linkedIn.canonicalUrl ?? parsed.toString();
   const doFetch = deps?.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps?.timeoutMs ?? 2500);
 
   try {
-    const res = await doFetch(targetUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (compatible; VouchJobReader/1.0; +https://vouch-entry-arena.lovable.app)",
-        Accept: "text/html,application/xhtml+xml",
-      },
-    });
-    if (!res.ok) {
+    let res: Response | undefined;
+    // Follow at most 2 redirects, validating each redirect target against the allowlist (blocks SSRF redirects)
+    for (let hop = 0; hop < 3; hop++) {
+      res = await doFetch(targetUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (compatible; VouchJobReader/1.0; +https://vouch-entry-arena.lovable.app)",
+          Accept: "text/html,application/xhtml+xml",
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) break;
+        const nextUrl = new URL(location, targetUrl);
+        if (
+          (nextUrl.protocol !== "https:" && nextUrl.protocol !== "http:") ||
+          !isAllowedJobHost(nextUrl.hostname)
+        ) {
+          return {
+            ...(linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
+            ...(fallbackCompany ? { company: fallbackCompany } : {}),
+            ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
+            blocked: true,
+          };
+        }
+        targetUrl = nextUrl.toString();
+        continue;
+      }
+      break;
+    }
+
+    if (!res || !res.ok) {
       return {
         ...(linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
         ...(fallbackCompany ? { company: fallbackCompany } : {}),
         ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
-        blocked: res.status === 401 || res.status === 403 || res.status === 999,
+        blocked: res ? res.status === 401 || res.status === 403 || res.status === 999 : false,
       };
     }
 

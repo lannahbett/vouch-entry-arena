@@ -34,6 +34,7 @@ import {
   parseLinkedInJobUrl,
 } from "./job-resolver";
 import { readPersistentJson, writePersistentJson } from "./persistent-store";
+import { resetRateLimitForTests } from "./rate-limit";
 import { SAMPLE_COMPANIES, SAMPLE_TURNS, type Turn } from "./vouch-data";
 import {
   consumeProFitCredit,
@@ -309,6 +310,7 @@ export function resetEngineStateForTests() {
   recentTurns.length = 0;
   resetStoreForTests();
   resetFitCardsForTests();
+  resetRateLimitForTests();
 }
 
 const SESSION_KEY_PREFIX = "vouch:session:v1:";
@@ -794,7 +796,10 @@ function evaluateJobAndMatch(
     realReferrer = liveMatch.referrer;
     matchedBy = liveMatch.matchedBy;
     matchedValue = liveMatch.matchedValue;
-    referrerAlias = `Verified ${liveMatch.referrer.company} employee`;
+    referrerAlias =
+      liveMatch.referrer.verificationMethod === "linkedin"
+        ? `LinkedIn-verified ${liveMatch.referrer.company} employee (self-reported)`
+        : `Domain-verified ${liveMatch.referrer.company} employee`;
     resolvedCompany = liveMatch.referrer.company;
   } else {
     // 2. Fallback to sample referrers for demo/simulation

@@ -279,6 +279,14 @@ function TryPage() {
                     {q}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-full border-2 border-primary/30 bg-primary/5 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                >
+                  <FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Attach CV (PDF)
+                </button>
               </div>
               <div className="mt-8 rounded-2xl border bg-card p-5">
                 <p className="text-xs font-medium uppercase tracking-wide text-accent">
@@ -370,62 +378,73 @@ function TryPage() {
                 className="mt-8 hidden max-w-md md:flex"
               />
             </div>
-            <PhoneFrame>
-              <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
-                {turns.length === 0 && (
-                  <p className="pt-40 text-center text-sm text-muted-foreground">
-                    Text START to begin
-                  </p>
-                )}
-                {turns.map((t, i) => (
-                  <Bubble key={i} turn={t} />
-                ))}
-                <div ref={endRef} />
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void send(input);
-                }}
-                className="flex gap-2 border-t p-3"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/pdf,.txt"
-                  onChange={(e) => void handleCvFileSelect(e)}
-                  className="hidden"
-                  aria-label="Upload CV PDF"
-                />
-                <button
-                  type="button"
-                  disabled={sending}
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Attach CV (PDF)"
-                  aria-label="Attach CV (PDF)"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border bg-background text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+            <div>
+              <PhoneFrame>
+                <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
+                  {turns.length === 0 && (
+                    <p className="pt-40 text-center text-sm text-muted-foreground">
+                      Text START to begin
+                    </p>
+                  )}
+                  {turns.map((t, i) => (
+                    <Bubble key={i} turn={t} />
+                  ))}
+                  <div ref={endRef} />
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void send(input);
+                  }}
+                  className="flex gap-2 border-t p-3"
                 >
-                  <Paperclip className="h-4 w-4" />
-                </button>
-                <input
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="Text message or job link"
-                  aria-label="Message"
-                  className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
-                />
-                <button
-                  type="submit"
-                  disabled={sending}
-                  aria-label="Send"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/pdf,.txt"
+                    onChange={(e) => void handleCvFileSelect(e)}
+                    className="hidden"
+                    aria-label="Upload CV PDF"
+                  />
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Attach CV (PDF)"
+                    aria-label="Attach CV (PDF)"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full border bg-background text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                  >
+                    <Paperclip className="h-4 w-4" />
+                  </button>
+                  <input
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder="Text message or job link"
+                    aria-label="Message"
+                    className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    aria-label="Send"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bubble-out text-bubble-out-foreground disabled:opacity-50"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </form>
+              </PhoneFrame>
+              {showFitReport && (
+                <a
+                  href="#fit-report-section"
+                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-primary/10 px-4 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary/15"
                 >
-                  <Send className="h-4 w-4" />
-                </button>
-              </form>
-            </PhoneFrame>
+                  ✨ Your Fit Report{fitCardUrl ? " & Shareable Card are" : " is"} ready — Jump to
+                  card ↓
+                </a>
+              )}
+            </div>
           </div>
-          <section className="mx-auto max-w-6xl px-5 pb-20">
+          <section id="fit-report-section" className="mx-auto max-w-6xl scroll-mt-24 px-5 pb-20">
             {showFitReport && (
               <div className="mb-12 space-y-4">
                 <FitReport {...(liveFitReport ? { liveReport: liveFitReport } : {})} />

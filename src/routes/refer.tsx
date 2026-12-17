@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { BadgeCheck, Linkedin, Lock, Mail, MessageCircle } from "lucide-react";
+import { BadgeCheck, Linkedin, Lock, Mail, MessageCircle, ShieldCheck } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { InsiderPreview } from "@/components/insider-preview";
 import { API, SITE, isWorkEmail, smsStartHref } from "@/lib/vouch-data";
@@ -56,6 +56,7 @@ function isLikelyLinkedInProfile(raw: string): boolean {
 }
 
 function Refer() {
+  const [roleType, setRoleType] = useState<"employee" | "talent_sourcer">("employee");
   const [method, setMethod] = useState<VerificationMethod>("work_email");
   const [pending, setPending] = useState<PendingVerification | null>(null);
   const [verifiedCompany, setVerifiedCompany] = useState<{
@@ -104,6 +105,7 @@ function Refer() {
 
     try {
       const payload: Record<string, unknown> = {
+        roleType,
         verificationMethod: method,
         name: String(fd.get("name") ?? ""),
         company: String(fd.get("company") ?? ""),
@@ -209,17 +211,20 @@ function Refer() {
     <>
       <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
         <div>
-          <PageIntro eyebrow="For employees" title="Open a door for someone like you">
-            You'll only get requests from people who share your school or past employer, with a
-            short fit summary. Reply by text:
+          <PageIntro eyebrow="For employees" title="Keep 100% of your company's referral bonus">
+            Most enterprises pay $1,000–$5,000+ when someone you refer gets hired. Vouch texts you
+            pre-screened candidates from your school or past employer — reply in 30 seconds:
           </PageIntro>
           <dl className="mt-8 space-y-4">
             {[
               [
                 "YES",
-                "Agree to refer. You get their details and CV, then submit through your company's official referral portal.",
+                "Refer via your company's official internal portal (Workday, SuccessFactors, Taleo) and keep 100% of your employer's bonus.",
               ],
-              ["FLAG", "Pass a private summary to your recruiter."],
+              [
+                "FLAG",
+                "Don't know them personally? Pass an anonymized fit card to your Talent Sourcing team — zero personal endorsement required.",
+              ],
               ["NO", "Decline politely. No hard feelings."],
             ].map(([k, v]) => (
               <div key={k} className="flex gap-4">
@@ -231,8 +236,8 @@ function Refer() {
             ))}
           </dl>
           <p className="mt-8 text-sm text-muted-foreground">
-            At most 2 requests a month. No spam — text STOP any time. Vouch never pays for
-            referrals; any bonus follows your employer's own policy.
+            100% HR-compliant · max 2 vetted texts/month · text STOP or DELETE anytime. Work email
+            is deleted immediately after verification (or verify with LinkedIn).
           </p>
         </div>
         <div className="rounded-3xl border bg-card p-6 shadow-soft md:p-8">
@@ -317,169 +322,247 @@ function Refer() {
               </button>
             </form>
           ) : (
-            <form onSubmit={(e) => void handleRegister(e)} className="space-y-4">
+            <div className="space-y-4">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Choose how to verify
+                  Compliance check — your role
                 </p>
                 <div
                   role="tablist"
-                  aria-label="Verification method"
+                  aria-label="Your role"
                   className="mt-2 grid grid-cols-2 gap-2 rounded-2xl bg-secondary p-1"
                 >
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={method === "work_email"}
-                    onClick={() => {
-                      setMethod("work_email");
-                      setLinkedinError("");
-                      setFormError("");
-                    }}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                      method === "work_email"
+                    aria-selected={roleType === "employee"}
+                    onClick={() => setRoleType("employee")}
+                    className={`rounded-xl px-3 py-2 text-xs font-medium transition ${
+                      roleType === "employee"
                         ? "bg-background text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <Mail className="h-3.5 w-3.5" aria-hidden /> Work email
+                    Employee (Insider)
                   </button>
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={method === "linkedin"}
-                    onClick={() => {
-                      setMethod("linkedin");
-                      setEmailError("");
-                      setFormError("");
-                    }}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                      method === "linkedin"
+                    aria-selected={roleType === "talent_sourcer"}
+                    onClick={() => setRoleType("talent_sourcer")}
+                    className={`rounded-xl px-3 py-2 text-xs font-medium transition ${
+                      roleType === "talent_sourcer"
                         ? "bg-background text-foreground shadow-sm"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <Linkedin className="h-3.5 w-3.5" aria-hidden /> LinkedIn (no work email)
+                    Talent Sourcer / HR
                   </button>
                 </div>
               </div>
 
-              <label className="block text-sm font-medium">
-                Your name
-                <input name="name" required className={`${field} mt-1`} />
-              </label>
-
-              {method === "work_email" ? (
-                <label className="block text-sm font-medium">
-                  Work email
-                  <input
-                    ref={emailInputRef}
-                    name="email"
-                    required
-                    type="email"
-                    placeholder="you@company.com"
-                    aria-invalid={!!emailError}
-                    className={`${field} mt-1`}
-                  />
-                  <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
-                    <span className="flex items-center gap-1.5 font-medium text-foreground">
-                      <Lock className="h-3.5 w-3.5" aria-hidden /> Zero-retention work email check
-                    </span>
-                    <span className="mt-1 block">
-                      Used once to send a 6-digit code, then permanently deleted — we never store
-                      your work email or email your work inbox again. All requests go to your
-                      personal phone, candidates stay anonymous until you say YES, and you can text
-                      DELETE anytime. Prefer not to use work email? Switch to LinkedIn above.
-                    </span>
-                  </span>
-                  {emailError && (
-                    <span role="alert" className="mt-1 block text-xs font-medium text-destructive">
-                      {emailError}
-                    </span>
-                  )}
-                </label>
+              {roleType === "talent_sourcer" ? (
+                <div className="space-y-4 rounded-2xl border bg-secondary/60 p-5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                    <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    100% Enterprise Referral Policy Compliance
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Because internal HR, recruiters, and hiring managers are usually excluded from
+                    employee referral bonuses, Vouch gives in-house Talent Sourcers &amp; TA teams a
+                    dedicated, compliant pipeline of AI-vetted and employee-FLAGged candidates
+                    instead.
+                  </p>
+                  <Link
+                    to="/employers"
+                    className="inline-flex w-full items-center justify-center rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
+                  >
+                    Go to Talent Sourcing Pilot →
+                  </Link>
+                </div>
               ) : (
-                <label className="block text-sm font-medium">
-                  LinkedIn profile URL
-                  <input
-                    ref={linkedinInputRef}
-                    name="linkedinUrl"
-                    required
-                    type="url"
-                    placeholder="https://linkedin.com/in/your-name"
-                    aria-invalid={!!linkedinError}
-                    className={`${field} mt-1`}
-                  />
-                  <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
-                    <span className="flex items-center gap-1.5 font-medium text-foreground">
-                      <Lock className="h-3.5 w-3.5" aria-hidden /> No work email required
-                    </span>
-                    <span className="mt-1 block">
-                      Great if your company IT blocks external emails or you prefer keeping your
-                      work inbox separate. Candidates never see your profile or contact details
-                      until you reply YES, and you can text DELETE anytime.
-                    </span>
-                  </span>
-                  {linkedinError && (
-                    <span role="alert" className="mt-1 block text-xs font-medium text-destructive">
-                      {linkedinError}
-                    </span>
+                <form onSubmit={(e) => void handleRegister(e)} className="space-y-4">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Choose how to verify
+                    </p>
+                    <div
+                      role="tablist"
+                      aria-label="Verification method"
+                      className="mt-2 grid grid-cols-2 gap-2 rounded-2xl bg-secondary p-1"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={method === "work_email"}
+                        onClick={() => {
+                          setMethod("work_email");
+                          setLinkedinError("");
+                          setFormError("");
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                          method === "work_email"
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <Mail className="h-3.5 w-3.5" aria-hidden /> Work email
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={method === "linkedin"}
+                        onClick={() => {
+                          setMethod("linkedin");
+                          setEmailError("");
+                          setFormError("");
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                          method === "linkedin"
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <Linkedin className="h-3.5 w-3.5" aria-hidden /> LinkedIn (no work email)
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="block text-sm font-medium">
+                    Your name
+                    <input name="name" required className={`${field} mt-1`} />
+                  </label>
+
+                  {method === "work_email" ? (
+                    <label className="block text-sm font-medium">
+                      Work email
+                      <input
+                        ref={emailInputRef}
+                        name="email"
+                        required
+                        type="email"
+                        placeholder="you@company.com"
+                        aria-invalid={!!emailError}
+                        className={`${field} mt-1`}
+                      />
+                      <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
+                        <span className="flex items-center gap-1.5 font-medium text-foreground">
+                          <Lock className="h-3.5 w-3.5" aria-hidden /> Zero-retention work email
+                          check
+                        </span>
+                        <span className="mt-1 block">
+                          Used once to send a 6-digit code, then permanently deleted — we never
+                          store your work email or email your work inbox again. All requests go to
+                          your personal phone, candidates stay anonymous until you say YES, and you
+                          can text DELETE anytime. Prefer not to use work email? Switch to LinkedIn
+                          above.
+                        </span>
+                      </span>
+                      {emailError && (
+                        <span
+                          role="alert"
+                          className="mt-1 block text-xs font-medium text-destructive"
+                        >
+                          {emailError}
+                        </span>
+                      )}
+                    </label>
+                  ) : (
+                    <label className="block text-sm font-medium">
+                      LinkedIn profile URL
+                      <input
+                        ref={linkedinInputRef}
+                        name="linkedinUrl"
+                        required
+                        type="url"
+                        placeholder="https://linkedin.com/in/your-name"
+                        aria-invalid={!!linkedinError}
+                        className={`${field} mt-1`}
+                      />
+                      <span className="mt-2 block rounded-2xl bg-secondary p-3 text-xs font-normal text-muted-foreground">
+                        <span className="flex items-center gap-1.5 font-medium text-foreground">
+                          <Lock className="h-3.5 w-3.5" aria-hidden /> No work email required
+                        </span>
+                        <span className="mt-1 block">
+                          Great if your company IT blocks external emails or you prefer keeping your
+                          work inbox separate. Candidates never see your profile or contact details
+                          until you reply YES, and you can text DELETE anytime.
+                        </span>
+                      </span>
+                      {linkedinError && (
+                        <span
+                          role="alert"
+                          className="mt-1 block text-xs font-medium text-destructive"
+                        >
+                          {linkedinError}
+                        </span>
+                      )}
+                    </label>
                   )}
-                </label>
+                  <label className="block text-sm font-medium">
+                    Company
+                    <input name="company" required className={`${field} mt-1`} />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Team or role{" "}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                    <input
+                      name="role"
+                      placeholder="e.g. Product design"
+                      className={`${field} mt-1`}
+                    />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Alumni networks (schools)
+                    <input
+                      name="schools"
+                      placeholder="e.g. LUMS, ELTE"
+                      className={`${field} mt-1`}
+                    />
+                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                      We match you with candidates from these schools.
+                    </span>
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Past employers
+                    <input name="pastEmployers" className={`${field} mt-1`} />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Requests per month
+                    <select name="limit" defaultValue="2" className={`${field} mt-1`}>
+                      <option value="1">At most 1 a month</option>
+                      <option value="2">At most 2 a month</option>
+                    </select>
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Personal mobile (iMessage or SMS — never your work phone)
+                    <input
+                      name="phone"
+                      required
+                      type="tel"
+                      placeholder="+1 415 555 0199"
+                      className={`${field} mt-1`}
+                    />
+                  </label>
+                  {formError && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {formError}
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50"
+                  >
+                    {submitting
+                      ? "Starting verification…"
+                      : method === "linkedin"
+                        ? "Join with LinkedIn"
+                        : "Verify my work email"}
+                  </button>
+                </form>
               )}
-              <label className="block text-sm font-medium">
-                Company
-                <input name="company" required className={`${field} mt-1`} />
-              </label>
-              <label className="block text-sm font-medium">
-                Team or role <span className="font-normal text-muted-foreground">(optional)</span>
-                <input name="role" placeholder="e.g. Product design" className={`${field} mt-1`} />
-              </label>
-              <label className="block text-sm font-medium">
-                Alumni networks (schools)
-                <input name="schools" placeholder="e.g. LUMS, ELTE" className={`${field} mt-1`} />
-                <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                  We match you with candidates from these schools.
-                </span>
-              </label>
-              <label className="block text-sm font-medium">
-                Past employers
-                <input name="pastEmployers" className={`${field} mt-1`} />
-              </label>
-              <label className="block text-sm font-medium">
-                Requests per month
-                <select name="limit" defaultValue="2" className={`${field} mt-1`}>
-                  <option value="1">At most 1 a month</option>
-                  <option value="2">At most 2 a month</option>
-                </select>
-              </label>
-              <label className="block text-sm font-medium">
-                Mobile number (iMessage)
-                <input
-                  name="phone"
-                  required
-                  type="tel"
-                  placeholder="+1 415 555 0199"
-                  className={`${field} mt-1`}
-                />
-              </label>
-              {formError && (
-                <p role="alert" className="text-xs font-medium text-destructive">
-                  {formError}
-                </p>
-              )}
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50"
-              >
-                {submitting
-                  ? "Starting verification…"
-                  : method === "linkedin"
-                    ? "Join with LinkedIn"
-                    : "Verify my work email"}
-              </button>
-            </form>
+            </div>
           )}
         </div>
       </div>

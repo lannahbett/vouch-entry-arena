@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getShareableFitCard, recordFitCardAction, type FitCardActionKind } from "@/lib/fit-cards";
 import type { readPersistentJson, writePersistentJson } from "@/lib/persistent-store";
+import { checkRateLimit, getClientRateKey } from "@/lib/rate-limit";
 
 export async function handleFitCardGet(
   id: string,
@@ -52,6 +53,24 @@ export async function handleFitCardActionPost(
     return Response.json(
       { ok: false, error: 'Action must be "FLAG" or "YES".' },
       { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const clientKey = await getClientRateKey(request);
+  const rl = await checkRateLimit({
+    namespace: "fitcard-action",
+    key: `${id.trim()}:${clientKey}`,
+    limit: 3,
+    windowSeconds: 3600,
+    ...(deps?.nowMs !== undefined ? { nowMs: deps.nowMs } : {}),
+  });
+  if (!rl.allowed) {
+    return Response.json(
+      { ok: false, error: "Your response for this Fit Card was already recorded." },
+      {
+        status: 429,
+        headers: { "cache-control": "no-store", "retry-after": String(rl.retryAfterSeconds) },
+      },
     );
   }
 

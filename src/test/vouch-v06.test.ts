@@ -1,10 +1,21 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetFitCardsForTests } from "@/lib/fit-cards";
+import { resolveJobMetadataFromUrl } from "@/lib/job-resolver";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
+import {
+  createReferralRequest,
+  getConsentHandoffByToken,
+  registerReferrer,
+  resolveReferralRequest,
+  verifyReferrerWorkEmail,
+} from "@/lib/vouch-store";
 import { handleBrainPost } from "@/routes/api/brain";
+import { handleFeedbackPost } from "@/routes/api/feedback";
 import { handleFitCardActionPost, handleFitCardGet } from "@/routes/api/fit-cards/$id";
 import { handleFitCardsPost } from "@/routes/api/fit-cards";
+import { handleProfileGet, handleProfilePost } from "@/routes/api/profile";
 import { handleReferrersPost } from "@/routes/api/referrers";
+import { handleReferrerVerifyPost } from "@/routes/api/referrers/verify";
 
 describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shareable Anonymized Fit Cards", () => {
   beforeEach(() => {
@@ -220,5 +231,134 @@ describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shar
     expect(hireMsg.replies[0]).toContain("$49");
     expect((hireMsg.replies[0] ?? "").toLowerCase()).not.toContain("agency");
     expect((hireMsg.replies[0] ?? "").toLowerCase()).not.toContain("agencies");
+  });
+
+  it("v0.6.1 security hardening: blocks /api/profile IDOR, enforces OTP & Fit Card rate limits, caps feedback length, expires handoff links after 7d, and blocks SSRF redirects", async () => {
+    // 1. /api/profile IDOR defense: unauthenticated GET hides cvSummary/name/cvFileName; signed token unlocks them
+    const saveRes = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: "+36307778899",
+          name: "Private Seeker Name",
+          schools: "BME",
+          skills: "TypeScript, React",
+          cvSummary: "Confidential CV bullet about internal project X.",
+          cvFileName: "private-resume.pdf",
+        }),
+      }),
+    );
+    expect(saveRes.status).toBe(200);
+    const savedBody = (await saveRes.json()) as { profileToken?: string };
+    expect(savedBody.profileToken).toBeTruthy();
+
+    const unauthGet = await handleProfileGet(
+      new Request("http://localhost/api/profile?phone=%2B36307778899"),
+    );
+    const unauthText = await unauthGet.text();
+    expect(unauthText).not.toContain("Confidential CV bullet");
+    expect(unauthText).not.toContain("Private Seeker Name");
+    expect(unauthText).not.toContain("private-resume.pdf");
+
+    const authGet = await handleProfileGet(
+      new Request(
+        `http://localhost/api/profile?phone=%2B36307778899&token=${encodeURIComponent(savedBody.profileToken ?? "")}`,
+      ),
+    );
+    const authBody = (await authGet.json()) as {
+      authenticated: boolean;
+      profile: { cvSummary?: string; name?: string };
+    };
+    expect(authBody.authenticated).toBe(true);
+    expect(authBody.profile.cvSummary).toContain("Confidential CV bullet");
+    expect(authBody.profile.name).toBe("Private Seeker Name");
+
+    // 2. OTP brute-force lockout on POST /api/referrers/verify (6th attempt -> 429)
+    for (let i = 0; i < 5; i++) {
+      const attempt = await handleReferrerVerifyPost(
+        new Request("http://localhost/api/referrers/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.42" },
+          body: JSON.stringify({ referrerId: "ref-brute-test", code: `00000${i}` }),
+        }),
+      );
+      expect(attempt.status).toBe(400);
+    }
+    const lockedOut = await handleReferrerVerifyPost(
+      new Request("http://localhost/api/referrers/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.42" },
+        body: JSON.stringify({ referrerId: "ref-brute-test", code: "999999" }),
+      }),
+    );
+    expect(lockedOut.status).toBe(429);
+
+    // 3. Feedback max length cap (> 1,000 chars -> 400)
+    const longFb = await handleFeedbackPost(
+      new Request("http://localhost/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "a".repeat(1001) }),
+      }),
+    );
+    expect(longFb.status).toBe(400);
+
+    // 4. YES consent handoffToken expires automatically after 7 days
+    const nowMs = 1_797_500_000_000;
+    const reg = registerReferrer(
+      {
+        name: "Insider",
+        email: "insider@roche.com",
+        company: "Roche",
+        schools: "ETH Zurich",
+        phone: "+41790009988",
+      },
+      nowMs,
+    );
+    if (!reg.ok) throw new Error("setup failed");
+    verifyReferrerWorkEmail(reg.referrer.id, reg.referrer.verifyCode, nowMs + 100);
+    const reqRec = createReferralRequest({
+      seekerSessionId: "s-ttl",
+      seekerName: "Sara",
+      seekerSchool: "ETH Zurich",
+      seekerEmployer: "Novartis",
+      referrer: reg.referrer,
+      jobTitle: "Specialist",
+      jobCompany: "Roche",
+      fitPercent: 84,
+      strengths: ["GCP"],
+      gaps: ["Oncology"],
+      matchedBy: "school",
+      matchedValue: "ETH Zurich",
+      nowMs: nowMs + 200,
+    });
+    const approved = resolveReferralRequest(reqRec.id, "YES", nowMs + 300);
+    if (!approved) throw new Error("resolve failed");
+
+    // Valid on day 6
+    expect(getConsentHandoffByToken(approved.handoffToken, nowMs + 6 * 86_400_000)).not.toBeNull();
+    // Expired on day 8
+    expect(getConsentHandoffByToken(approved.handoffToken, nowMs + 8 * 86_400_000)).toBeNull();
+
+    // 5. SSRF open-redirect guard blocks redirect from careers.acme.com -> http://127.0.0.1/admin
+    let fetchedInternal = false;
+    const mockSsrfFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("127.0.0.1")) {
+        fetchedInternal = true;
+        return new Response("secret", { status: 200 });
+      }
+      return new Response(null, {
+        status: 302,
+        headers: { location: "http://127.0.0.1/admin" },
+      });
+    };
+    const ssrfResult = await resolveJobMetadataFromUrl("https://careers.acme.com/jobs/123", {
+      fetchImpl: mockSsrfFetch,
+    });
+    expect(fetchedInternal).toBe(false);
+    expect(ssrfResult.blocked).toBe(true);
   });
 });
