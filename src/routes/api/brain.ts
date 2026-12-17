@@ -5,6 +5,7 @@ import { resolveJobMetadataFromUrl, type ResolvedJobMetadata } from "@/lib/job-r
 import type { readPersistentJson, writePersistentJson } from "@/lib/persistent-store";
 import {
   applyExtractedCvToSession,
+  attachShareableFitCard,
   enrichBrainResponseWithAI,
   hydrateBrainSession,
   hydrateRedactedTurns,
@@ -133,7 +134,7 @@ export async function handleBrainPost(
       );
     }
 
-    const cvResult = await applyExtractedCvToSession({
+    const cvResultBase = await applyExtractedCvToSession({
       sessionId,
       ...(phone ? { seekerPhone: phone } : {}),
       channel,
@@ -144,6 +145,10 @@ export async function handleBrainPost(
       employers: extracted.employers,
       ...(deps?.aiApiKey ? { aiApiKey: deps.aiApiKey } : {}),
       ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+    const cvResult = await attachShareableFitCard(cvResultBase, {
+      ...(deps?.writeJson ? { writeJson: deps.writeJson } : {}),
+      ...(phone ? { seekerPhone: phone } : {}),
     });
 
     await Promise.all([
@@ -196,7 +201,7 @@ export async function handleBrainPost(
   if (jobMeta.blocked) req.resolvedJobBlocked = true;
 
   const baseResult = processBrainMessage(req);
-  const enriched = await enrichBrainResponseWithAI(
+  const enrichedAI = await enrichBrainResponseWithAI(
     req,
     baseResult,
     deps?.aiApiKey || deps?.fetchImpl
@@ -206,6 +211,10 @@ export async function handleBrainPost(
         }
       : undefined,
   );
+  const enriched = await attachShareableFitCard(enrichedAI, {
+    ...(deps?.writeJson ? { writeJson: deps.writeJson } : {}),
+    ...(phone ? { seekerPhone: phone } : {}),
+  });
   const { realReferrerDispatch: _internalDispatch, ...publicResult } = enriched;
 
   await Promise.all([

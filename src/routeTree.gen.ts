@@ -29,6 +29,9 @@ import { Route as ApiMetricsRouteImport } from './routes/api/metrics'
 import { Route as ApiProfileRouteImport } from './routes/api/profile'
 import { Route as ApiTurnsRouteImport } from './routes/api/turns'
 import { Route as ApiVisitRouteImport } from './routes/api/visit'
+import { Route as CardIdRouteImport } from './routes/card.$id'
+import { Route as ApiFitCardsIndexRouteImport } from './routes/api/fit-cards/index'
+import { Route as ApiFitCardsIdRouteImport } from './routes/api/fit-cards/$id'
 import { Route as ApiReferralsHandoffRouteImport } from './routes/api/referrals/handoff'
 import { Route as ApiReferralsSummaryRouteImport } from './routes/api/referrals/summary'
 import { Route as ApiReferrersIndexRouteImport } from './routes/api/referrers/index'
@@ -136,6 +139,21 @@ const ApiVisitRoute = ApiVisitRouteImport.update({
   path: '/api/visit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CardIdRoute = CardIdRouteImport.update({
+  id: '/card/$id',
+  path: '/card/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFitCardsIndexRoute = ApiFitCardsIndexRouteImport.update({
+  id: '/api/fit-cards/',
+  path: '/api/fit-cards/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFitCardsIdRoute = ApiFitCardsIdRouteImport.update({
+  id: '/api/fit-cards/$id',
+  path: '/api/fit-cards/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiReferralsHandoffRoute = ApiReferralsHandoffRouteImport.update({
   id: '/api/referrals/handoff',
   path: '/api/referrals/handoff',
@@ -188,11 +206,14 @@ export interface FileRoutesByFullPath {
   '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
   '/api/visit': typeof ApiVisitRoute
+  '/card/$id': typeof CardIdRoute
+  '/api/fit-cards/$id': typeof ApiFitCardsIdRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
   '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
+  '/api/fit-cards/': typeof ApiFitCardsIndexRoute
   '/api/referrers/': typeof ApiReferrersIndexRoute
 }
 export interface FileRoutesByTo {
@@ -216,11 +237,14 @@ export interface FileRoutesByTo {
   '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
   '/api/visit': typeof ApiVisitRoute
+  '/card/$id': typeof CardIdRoute
+  '/api/fit-cards/$id': typeof ApiFitCardsIdRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
   '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
+  '/api/fit-cards': typeof ApiFitCardsIndexRoute
   '/api/referrers': typeof ApiReferrersIndexRoute
 }
 export interface FileRoutesById {
@@ -245,11 +269,14 @@ export interface FileRoutesById {
   '/api/profile': typeof ApiProfileRoute
   '/api/turns': typeof ApiTurnsRoute
   '/api/visit': typeof ApiVisitRoute
+  '/card/$id': typeof CardIdRoute
+  '/api/fit-cards/$id': typeof ApiFitCardsIdRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
   '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
+  '/api/fit-cards/': typeof ApiFitCardsIndexRoute
   '/api/referrers/': typeof ApiReferrersIndexRoute
 }
 export interface FileRouteTypes {
@@ -275,11 +302,14 @@ export interface FileRouteTypes {
     | '/api/profile'
     | '/api/turns'
     | '/api/visit'
+    | '/card/$id'
+    | '/api/fit-cards/$id'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
     | '/api/webhooks/stripe'
+    | '/api/fit-cards/'
     | '/api/referrers/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -303,11 +333,14 @@ export interface FileRouteTypes {
     | '/api/profile'
     | '/api/turns'
     | '/api/visit'
+    | '/card/$id'
+    | '/api/fit-cards/$id'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
     | '/api/webhooks/stripe'
+    | '/api/fit-cards'
     | '/api/referrers'
   id:
     | '__root__'
@@ -331,11 +364,14 @@ export interface FileRouteTypes {
     | '/api/profile'
     | '/api/turns'
     | '/api/visit'
+    | '/card/$id'
+    | '/api/fit-cards/$id'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
     | '/api/webhooks/stripe'
+    | '/api/fit-cards/'
     | '/api/referrers/'
   fileRoutesById: FileRoutesById
 }
@@ -360,11 +396,14 @@ export interface RootRouteChildren {
   ApiProfileRoute: typeof ApiProfileRoute
   ApiTurnsRoute: typeof ApiTurnsRoute
   ApiVisitRoute: typeof ApiVisitRoute
+  CardIdRoute: typeof CardIdRoute
+  ApiFitCardsIdRoute: typeof ApiFitCardsIdRoute
   ApiReferralsHandoffRoute: typeof ApiReferralsHandoffRoute
   ApiReferralsSummaryRoute: typeof ApiReferralsSummaryRoute
   ApiReferrersVerifyRoute: typeof ApiReferrersVerifyRoute
   ApiWebhooksLinqRoute: typeof ApiWebhooksLinqRoute
   ApiWebhooksStripeRoute: typeof ApiWebhooksStripeRoute
+  ApiFitCardsIndexRoute: typeof ApiFitCardsIndexRoute
   ApiReferrersIndexRoute: typeof ApiReferrersIndexRoute
 }
 
@@ -510,6 +549,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVisitRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/card/$id': {
+      id: '/card/$id'
+      path: '/card/$id'
+      fullPath: '/card/$id'
+      preLoaderRoute: typeof CardIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/fit-cards/': {
+      id: '/api/fit-cards/'
+      path: '/api/fit-cards'
+      fullPath: '/api/fit-cards/'
+      preLoaderRoute: typeof ApiFitCardsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/fit-cards/$id': {
+      id: '/api/fit-cards/$id'
+      path: '/api/fit-cards/$id'
+      fullPath: '/api/fit-cards/$id'
+      preLoaderRoute: typeof ApiFitCardsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/referrals/handoff': {
       id: '/api/referrals/handoff'
       path: '/api/referrals/handoff'
@@ -576,11 +636,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProfileRoute: ApiProfileRoute,
   ApiTurnsRoute: ApiTurnsRoute,
   ApiVisitRoute: ApiVisitRoute,
+  CardIdRoute: CardIdRoute,
+  ApiFitCardsIdRoute: ApiFitCardsIdRoute,
   ApiReferralsHandoffRoute: ApiReferralsHandoffRoute,
   ApiReferralsSummaryRoute: ApiReferralsSummaryRoute,
   ApiReferrersVerifyRoute: ApiReferrersVerifyRoute,
   ApiWebhooksLinqRoute: ApiWebhooksLinqRoute,
   ApiWebhooksStripeRoute: ApiWebhooksStripeRoute,
+  ApiFitCardsIndexRoute: ApiFitCardsIndexRoute,
   ApiReferrersIndexRoute: ApiReferrersIndexRoute,
 }
 export const routeTree = rootRouteImport

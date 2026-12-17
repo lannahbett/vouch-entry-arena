@@ -114,6 +114,29 @@ export async function handleReferrersPost(
   await hydrateVouchStore();
 
   const raw = body as Record<string, unknown>;
+
+  // v0.6 Enterprise Compliance Guard: internal HR, recruiters, and hiring managers are
+  // typically excluded from employee referral bonuses — route them to Talent Sourcing (/employers).
+  const roleType = typeof raw["roleType"] === "string" ? raw["roleType"].trim().toLowerCase() : "";
+  const isRecruiterOrHr =
+    raw["isRecruiterOrHr"] === true ||
+    roleType === "talent_sourcer" ||
+    roleType === "recruiter_or_hr" ||
+    roleType === "recruiter" ||
+    roleType === "hr";
+  if (isRecruiterOrHr) {
+    return Response.json(
+      {
+        ok: true,
+        complianceRedirect: true,
+        redirectTo: "/employers",
+        message:
+          "Because internal HR, recruiters, and hiring managers are typically excluded from employee referral bonuses, Vouch routes Talent Sourcers and TA teams to our compliant Talent Sourcing Pilot at /employers instead.",
+      },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   const rawEmail = typeof raw["email"] === "string" ? raw["email"].trim().toLowerCase() : "";
   const rawLinkedIn = typeof raw["linkedinUrl"] === "string" ? raw["linkedinUrl"].trim() : "";
   const explicitMethod: VerificationMethod | undefined =

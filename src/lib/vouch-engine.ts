@@ -6,6 +6,7 @@
  * Cloudflare Workers (Nitro), Vite dev, and Vitest.
  */
 
+import { createShareableFitCard, resetFitCardsForTests } from "./fit-cards";
 import {
   analyzeFitDeterministically,
   formatFitReportForText,
@@ -142,6 +143,7 @@ export type BrainResponse = {
   seekerNotification?: string;
   realReferrerDispatch?: ReferrerDispatch;
   fitReport?: StructuredFitReport;
+  fitCardUrl?: string;
   proCredits?: number;
   duplicate?: boolean;
   simulation: boolean;
@@ -306,6 +308,7 @@ export function resetEngineStateForTests() {
   sessions.clear();
   recentTurns.length = 0;
   resetStoreForTests();
+  resetFitCardsForTests();
 }
 
 const SESSION_KEY_PREFIX = "vouch:session:v1:";
@@ -880,8 +883,8 @@ function buildReferrerPreview(profile: SeekerProfile, job: JobEvaluation): strin
     `• Strong match: ${job.strengths[1]}`,
     "",
     "Reply:",
-    "YES — Agree to refer.",
-    "FLAG — Pass this opportunity to your recruiter.",
+    `YES — Refer via ${job.company}'s official portal (keep 100% of your company's referral bonus).`,
+    "FLAG — Pass anonymized fit card to your Talent Sourcing team (zero personal endorsement).",
     "NO — Decline the request.",
   ].join("\n");
 }
@@ -1332,7 +1335,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       ]);
     }
     return finish([
-      `Awesome — we'd love to have you as a Vouch insider! Sign up with your work email (deleted right after 1 code) or LinkedIn profile at ${PUBLIC_ORIGIN}/refer (takes 30 seconds). Once verified, text START here and we'll only text you when a candidate matches your background. (Text SEEK anytime if you're looking for a job yourself.)`,
+      `Awesome — keep 100% of your company's official referral bonus ($1k–$5k+) on your terms! Sign up at ${PUBLIC_ORIGIN}/refer with your work email (permanently deleted after 1 code) or LinkedIn. You submit YES referrals through your company's own portal, or reply FLAG to pass anonymized fits to Talent Sourcing with zero personal endorsement. (In-house Talent Sourcer or HR? Text HIRE or visit ${PUBLIC_ORIGIN}/employers.)`,
     ]);
   }
 
@@ -1342,7 +1345,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.optedOut;
     delete session.awaitingFeedback;
     return finish([
-      "Welcome to the Vouch Founding Partner Pilot ($49 one-time, runs until Mar 31, 2027). Reply with your company name and work email so we can set up your verified team badge and weekly partner report.",
+      "Welcome to the Vouch Founding Partner Pilot ($49 one-time, runs until Mar 31, 2027) for in-house Talent Sourcers & hiring teams. Reply with your company name and work email to receive anonymized, AI-vetted & employee-FLAGged candidate shortlists.",
     ]);
   }
 
@@ -1392,10 +1395,10 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       session.stage = "flagged";
       session.referralStatus = "flagged";
       const referrerReply = [
-        "Thanks! Here is a secure summary link you can forward to your recruiter or hiring team: https://vouch.app/summary/sample-private",
-        "It shows the candidate's summary and fit — never their contact details or CV. The recruiter can reach out through Vouch.",
+        "Thanks! Here is a secure anonymized Fit Card link you can forward to your Talent Sourcing team (zero personal endorsement made): https://vouch.app/summary/sample-private",
+        "It shows the candidate's summary and fit — never their contact details or CV. Your Talent Sourcer can reach out through Vouch.",
       ].join("\n\n");
-      const seekerNotification = `Update: Your profile summary was passed to ${company}'s recruiting team. Your contact details remain private.`;
+      const seekerNotification = `Update: Your anonymized profile summary was passed to ${company}'s Talent Sourcing team. Your contact details remain private.`;
       return finish([referrerReply, seekerNotification], { seekerNotification });
     }
 
@@ -1753,10 +1756,10 @@ export function handleRealReferrerDecision(params: {
     }
     const summaryUrl = `${PUBLIC_ORIGIN}/api/referrals/summary?token=${resolved.summaryToken}`;
     referrerReply = [
-      `Thanks! Here is a secure summary link you can forward to your recruiter or hiring team: ${summaryUrl}`,
-      "It shows the candidate's summary and fit — never their contact details or CV. The recruiter can contact the candidate through Vouch.",
+      `Thanks! Here is a secure anonymized Fit Card link you can forward to your Talent Sourcing team (zero personal endorsement made): ${summaryUrl}`,
+      "It shows the candidate's summary and fit — never their contact details or CV. Your Talent Sourcer can contact the candidate through Vouch.",
     ].join("\n\n");
-    seekerText = `Your profile summary was passed to ${company}'s recruiting team. Your contact details remain private.`;
+    seekerText = `Your anonymized profile summary was passed to ${company}'s Talent Sourcing team. Your contact details remain private.`;
   } else {
     if (seekerSession) {
       seekerSession.stage = "declined";
@@ -1977,5 +1980,50 @@ export async function applyExtractedCvToSession(params: {
     simulation: !isLinq,
     privacyNotice:
       "Your raw PDF is discarded right after reading. Contact details remain private until a verified employee replies YES.",
+  };
+}
+
+/**
+ * Generates & persists a zero-PII Shareable Anonymized Fit Card whenever a seeker gets a
+ * Fit Report or checks a company with zero registered insiders yet (cold-start viral loop).
+ */
+export async function attachShareableFitCard(
+  res: BrainResponse,
+  deps?: { writeJson?: typeof writePersistentJson; seekerPhone?: string },
+): Promise<BrainResponse> {
+  const session = sessions.get(res.sessionId);
+  if (!session?.job) return res;
+
+  const noInsiderYet = session.stage === "awaiting_job" && !session.job.matchedBy;
+  const report = res.fitReport ?? (noInsiderYet ? session.job.fitReport : undefined);
+  if (!report) return res;
+
+  const profileKey = deps?.seekerPhone ?? res.sessionId;
+  const stored = getSeekerProfile(profileKey) ?? getSeekerProfile(res.sessionId);
+  const created = await createShareableFitCard(
+    {
+      report,
+      ...(session.profile?.school ? { school: session.profile.school } : {}),
+      ...(session.profile?.employer ? { employer: session.profile.employer } : {}),
+      ...(session.profile?.name ? { seekerNameToScrub: session.profile.name } : {}),
+      ...(stored?.skills.length ? { skills: stored.skills } : {}),
+    },
+    deps?.writeJson ? { writeJson: deps.writeJson } : undefined,
+  );
+
+  const nextReplies = [...res.replies];
+  if (noInsiderYet && nextReplies.length > 0) {
+    const lastIdx = nextReplies.length - 1;
+    const current = nextReplies[lastIdx] ?? "";
+    if (!current.includes("/card/")) {
+      nextReplies[lastIdx] =
+        `${current}\n\nShare your anonymized Fit Card with a connection or Talent Sourcer at ${report.company} (zero contact details shown): ${created.shareUrl}`;
+    }
+  }
+
+  return {
+    ...res,
+    replies: nextReplies,
+    fitCardUrl: created.shareUrl,
   };
 }

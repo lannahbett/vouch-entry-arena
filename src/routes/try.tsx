@@ -60,6 +60,7 @@ type BrainApiResult = {
   replies?: string[];
   referrerPreview?: string;
   fitReport?: StructuredFitReport;
+  fitCardUrl?: string;
 };
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -85,6 +86,8 @@ function TryPage() {
   const [input, setInput] = useState("");
   const [showFitReport, setShowFitReport] = useState(false);
   const [liveFitReport, setLiveFitReport] = useState<StructuredFitReport | undefined>(undefined);
+  const [fitCardUrl, setFitCardUrl] = useState("");
+  const [copiedCard, setCopiedCard] = useState(false);
   const [cvUploadError, setCvUploadError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -129,6 +132,10 @@ function TryPage() {
         setLiveFitReport(data.fitReport);
         setShowFitReport(true);
       }
+      if (data.fitCardUrl) {
+        setFitCardUrl(data.fitCardUrl);
+        setCopiedCard(false);
+      }
       const nextTurns: Turn[] = (data.replies ?? []).map((r) => ({ from: "vouch", text: r }));
       setTurns((prev) => [...prev, ...nextTurns]);
     } catch {
@@ -165,6 +172,10 @@ function TryPage() {
         setLiveFitReport(data.fitReport);
         setShowFitReport(true);
       }
+      if (data.fitCardUrl) {
+        setFitCardUrl(data.fitCardUrl);
+        setCopiedCard(false);
+      }
       const nextTurns: Turn[] = (data.replies ?? []).map((r) => ({ from: "vouch", text: r }));
       if (data.referrerPreview) {
         nextTurns.push({
@@ -189,6 +200,8 @@ function TryPage() {
   function reset() {
     setShowFitReport(false);
     setLiveFitReport(undefined);
+    setFitCardUrl("");
+    setCopiedCard(false);
     setCvUploadError("");
     setTurns([]);
     setState({ stage: "idle" });
@@ -414,8 +427,41 @@ function TryPage() {
           </div>
           <section className="mx-auto max-w-6xl px-5 pb-20">
             {showFitReport && (
-              <div className="mb-12">
+              <div className="mb-12 space-y-4">
                 <FitReport {...(liveFitReport ? { liveReport: liveFitReport } : {})} />
+                {fitCardUrl && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card px-5 py-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold">
+                        Share your anonymized Fit Card (zero contact details)
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        Send to an insider or Talent Sourcer so they can FLAG or YES without a cold
+                        resume: {fitCardUrl}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(fitCardUrl);
+                          setCopiedCard(true);
+                        }}
+                        className="rounded-full border bg-background px-4 py-1.5 text-xs font-semibold hover:bg-secondary"
+                      >
+                        {copiedCard ? "Copied link!" : "Copy card link"}
+                      </button>
+                      <a
+                        href={fitCardUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground"
+                      >
+                        Open card →
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             <InsiderPreview />

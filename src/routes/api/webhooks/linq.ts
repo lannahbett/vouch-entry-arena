@@ -7,6 +7,7 @@ import { getServerEnv, hasServerEnv } from "@/lib/server-env";
 import { hashSenderId, reportLinqUserTelemetry } from "@/lib/telemetry";
 import {
   applyExtractedCvToSession,
+  attachShareableFitCard,
   enrichBrainResponseWithAI,
   handleRealReferrerDecision,
   hydrateBrainSession,
@@ -302,7 +303,10 @@ export async function handleLinqWebhookPost(
     const baseBrainResult = processBrainMessage(brainReq);
     brainResult = baseBrainResult.duplicate
       ? baseBrainResult
-      : await enrichBrainResponseWithAI(brainReq, baseBrainResult);
+      : await attachShareableFitCard(
+          await enrichBrainResponseWithAI(brainReq, baseBrainResult),
+          parsed.senderHandle ? { seekerPhone: parsed.senderHandle } : undefined,
+        );
   }
 
   if (brainResult.duplicate) {

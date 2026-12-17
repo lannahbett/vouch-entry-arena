@@ -31,6 +31,7 @@ export const API = {
   badges: "/api/badges",
   stripeWebhook: "/api/webhooks/stripe",
   visit: "/api/visit",
+  fitCards: "/api/fit-cards",
 };
 
 export type ConnectorCompany = {
@@ -102,6 +103,18 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "v0.6",
+    date: "December 17, 2026",
+    title: "Compliance-First Talent Sourcing & Shareable Fit Cards",
+    fromFeedback: true,
+    items: [
+      "Shareable Anonymized Fit Cards (/card/<id> & /api/fit-cards): job seekers targeting a company with zero registered insiders yet now get a zero-PII Fit Card link they can share with a friend, alum, or Talent Sourcer.",
+      "Guest Insider zero-risk actions: insiders reviewing a Fit Card or SMS can reply FLAG (forward anonymized summary to Talent Sourcing with zero personal endorsement) or YES (submit via their company's official referral portal and keep 100% of their internal bonus).",
+      "Enterprise Compliance Guard on /api/referrers: routes internal HR, recruiters, and Talent Sourcers cleanly to the compliant Talent Sourcing Pilot (/employers) instead of bonus-restricted employee referral sign-ups.",
+      "Updated SMS/iMessage flow for REFER, FLAG, and HIRE/PILOT to reflect enterprise bonus compliance and in-house Talent Sourcing teams.",
+    ],
+  },
   {
     version: "v0.5.5",
     date: "December 16, 2026",
