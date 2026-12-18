@@ -104,6 +104,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.6.3",
+    date: "December 18, 2026",
+    title: "Brazilian Portuguese (PT-BR) & Spanish (ES) Support",
+    fromFeedback: true,
+    items: [
+      "Added a clean EN / PT / ES language switcher in the header (plus direct shareable links via ?lang=pt and ?lang=es) with localStorage persistence across Home, Try it, For insiders, For talent sourcers, and Pricing.",
+      "Added Brazilian Portuguese and Spanish conversation support over iMessage/SMS and /try — auto-detects greetings like Olá/Oi/Começar or Hola/Empezar and supports PT, ES, and EN language commands.",
+    ],
+  },
+  {
     version: "v0.6.2",
     date: "December 18, 2026",
     title: "Complete Security Audit Pass, Fit Card Fix & /privacy + /terms",

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetFitCardsForTests } from "@/lib/fit-cards";
+import { normalizeLocale, translate } from "@/lib/i18n";
 import { resolveJobMetadataFromUrl } from "@/lib/job-resolver";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
 import {
@@ -556,5 +557,34 @@ describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shar
     expect(secured.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
     expect(secured.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(secured.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+  });
+
+  it("v0.6.3 i18n: supports EN, Brazilian Portuguese (PT-BR), and Spanish (ES) on web translations and text conversations", () => {
+    expect(normalizeLocale("pt")).toBe("pt-BR");
+    expect(normalizeLocale("pt-BR")).toBe("pt-BR");
+    expect(normalizeLocale("es-MX")).toBe("es");
+    expect(normalizeLocale("en-US")).toBe("en");
+
+    expect(translate("pt-BR", "home.heroEmphasis")).toBe("A gente indica.");
+    expect(translate("es", "home.heroEmphasis")).toBe("Nosotros te respaldamos.");
+
+    // Portuguese greeting auto-detects pt-BR and responds in Brazilian Portuguese
+    const pt1 = processBrainMessage({ sessionId: "v063-pt", message: "Olá" });
+    expect(pt1.stage).toBe("onboarding");
+    expect(pt1.replies[0]).toContain("Olá!");
+    const pt2 = processBrainMessage({ sessionId: "v063-pt", message: "Ana, USP, Nubank" });
+    expect(pt2.stage).toBe("awaiting_job");
+    expect(pt2.replies[0]).toContain("Obrigado, Ana!");
+
+    // Spanish greeting auto-detects es and responds in Spanish
+    const es1 = processBrainMessage({ sessionId: "v063-es", message: "Hola" });
+    expect(es1.stage).toBe("onboarding");
+    expect(es1.replies[0]).toContain("¡Hola!");
+    const es2 = processBrainMessage({
+      sessionId: "v063-es",
+      message: "Carlos, UNAM, Mercado Libre",
+    });
+    expect(es2.stage).toBe("awaiting_job");
+    expect(es2.replies[0]).toContain("¡Gracias, Carlos!");
   });
 });

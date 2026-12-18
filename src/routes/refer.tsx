@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { BadgeCheck, Linkedin, Lock, Mail, MessageCircle, ShieldCheck } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { InsiderPreview } from "@/components/insider-preview";
+import { useI18n } from "@/lib/i18n";
 import { API, SITE, isWorkEmail, smsStartHref } from "@/lib/vouch-data";
 import { Faq } from "@/components/faq";
 
@@ -56,6 +57,7 @@ function isLikelyLinkedInProfile(raw: string): boolean {
 }
 
 function Refer() {
+  const { t } = useI18n();
   const [roleType, setRoleType] = useState<"employee" | "talent_sourcer">("employee");
   const [method, setMethod] = useState<VerificationMethod>("work_email");
   const [pending, setPending] = useState<PendingVerification | null>(null);
@@ -213,21 +215,14 @@ function Refer() {
     <>
       <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
         <div>
-          <PageIntro eyebrow="For employees" title="Keep 100% of your company's referral bonus">
-            Most enterprises pay $1,000–$5,000+ when someone you refer gets hired. Vouch texts you
-            pre-screened candidates from your school or past employer — reply in 30 seconds:
+          <PageIntro eyebrow={t("refer.eyebrow")} title={t("refer.title")}>
+            {t("refer.subtitle")}
           </PageIntro>
           <dl className="mt-8 space-y-4">
             {[
-              [
-                "YES",
-                "Refer via your company's official internal portal (Workday, SuccessFactors, Taleo) and keep 100% of your employer's bonus.",
-              ],
-              [
-                "FLAG",
-                "Don't know them personally? Pass an anonymized fit card to your Talent Sourcing team — zero personal endorsement required.",
-              ],
-              ["NO", "Decline politely. No hard feelings."],
+              ["YES", t("refer.yesDesc")],
+              ["FLAG", t("refer.flagDesc")],
+              ["NO", t("refer.noDesc")],
             ].map(([k, v]) => (
               <div key={k} className="flex gap-4">
                 <dt className="w-16 shrink-0 font-display text-2xl font-semibold text-accent">
@@ -237,10 +232,7 @@ function Refer() {
               </div>
             ))}
           </dl>
-          <p className="mt-8 text-sm text-muted-foreground">
-            100% HR-compliant · max 2 vetted texts/month · text STOP or DELETE anytime. Work email
-            is deleted immediately after verification (or verify with LinkedIn).
-          </p>
+          <p className="mt-8 text-sm text-muted-foreground">{t("refer.complianceLine")}</p>
         </div>
         <div className="rounded-3xl border bg-card p-6 shadow-soft md:p-8">
           {verifiedCompany ? (
@@ -328,7 +320,7 @@ function Refer() {
             <div className="space-y-4">
               <div>
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Compliance check — your role
+                  {t("refer.roleCheckLabel")}
                 </p>
                 <div
                   role="tablist"
@@ -346,7 +338,7 @@ function Refer() {
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    Employee (Insider)
+                    {t("refer.roleEmployee")}
                   </button>
                   <button
                     type="button"
@@ -359,7 +351,7 @@ function Refer() {
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    Talent Sourcer / HR
+                    {t("refer.roleSourcer")}
                   </button>
                 </div>
               </div>
@@ -368,26 +360,21 @@ function Refer() {
                 <div className="space-y-4 rounded-2xl border bg-secondary/60 p-5">
                   <div className="flex items-center gap-2 text-sm font-semibold text-primary">
                     <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    100% Enterprise Referral Policy Compliance
+                    {t("refer.sourcerTitle")}
                   </div>
-                  <p className="text-sm text-muted-foreground">
-                    Because internal HR, recruiters, and hiring managers are usually excluded from
-                    employee referral bonuses, Vouch gives in-house Talent Sourcers &amp; TA teams a
-                    dedicated, compliant pipeline of AI-vetted and employee-FLAGged candidates
-                    instead.
-                  </p>
+                  <p className="text-sm text-muted-foreground">{t("refer.sourcerBody")}</p>
                   <Link
                     to="/employers"
                     className="inline-flex w-full items-center justify-center rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
                   >
-                    Go to Talent Sourcing Pilot →
+                    {t("refer.sourcerCta")}
                   </Link>
                 </div>
               ) : (
                 <form onSubmit={(e) => void handleRegister(e)} className="space-y-4">
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                      Choose how to verify
+                      {t("refer.verifyMethodLabel")}
                     </p>
                     <div
                       role="tablist"
@@ -409,7 +396,7 @@ function Refer() {
                             : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        <Mail className="h-3.5 w-3.5" aria-hidden /> Work email
+                        <Mail className="h-3.5 w-3.5" aria-hidden /> {t("refer.workEmailTab")}
                       </button>
                       <button
                         type="button"
@@ -426,13 +413,13 @@ function Refer() {
                             : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        <Linkedin className="h-3.5 w-3.5" aria-hidden /> LinkedIn (no work email)
+                        <Linkedin className="h-3.5 w-3.5" aria-hidden /> {t("refer.linkedinTab")}
                       </button>
                     </div>
                   </div>
 
                   <label className="block text-sm font-medium">
-                    Your name
+                    {t("refer.nameLabel")}
                     <input name="name" required className={`${field} mt-1`} />
                   </label>
 
@@ -503,7 +490,7 @@ function Refer() {
                     </label>
                   )}
                   <label className="block text-sm font-medium">
-                    Company
+                    {t("refer.companyLabel")}
                     <input name="company" required className={`${field} mt-1`} />
                   </label>
                   <label className="block text-sm font-medium">
@@ -538,7 +525,7 @@ function Refer() {
                     </select>
                   </label>
                   <label className="block text-sm font-medium">
-                    Personal mobile (iMessage or SMS — never your work phone)
+                    {t("refer.phoneLabel")}
                     <input
                       name="phone"
                       required
@@ -558,10 +545,10 @@ function Refer() {
                     className="w-full rounded-full bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50"
                   >
                     {submitting
-                      ? "Starting verification…"
+                      ? "…"
                       : method === "linkedin"
-                        ? "Join with LinkedIn"
-                        : "Verify my work email"}
+                        ? t("refer.submitLinkedIn")
+                        : t("refer.submitEmail")}
                   </button>
                 </form>
               )}

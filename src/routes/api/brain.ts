@@ -200,6 +200,9 @@ export async function handleBrainPost(
     role: raw["role"] === "referrer" ? "referrer" : "seeker",
     channel,
   };
+  if (raw["locale"] === "pt-BR" || raw["locale"] === "es" || raw["locale"] === "en") {
+    req.locale = raw["locale"];
+  }
   if (typeof raw["messageId"] === "string") {
     req.messageId = raw["messageId"];
   }

@@ -2,15 +2,23 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { PageIntro } from "@/components/sample-badge";
 import { VouchedCandidate } from "@/components/vouched-candidate";
+import { useI18n } from "@/lib/i18n";
 import { SITE, WALKTHROUGH, smsPilotHref } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/employers")({
   head: () => ({
     meta: [
       { title: "For employers — Vouch" },
-      { name: "description", content: "Hire candidates your own employees already vouch for. Join the Vouch Founding Partner Pilot." },
+      {
+        name: "description",
+        content:
+          "Hire candidates your own employees already vouch for. Join the Vouch Founding Partner Pilot.",
+      },
       { property: "og:title", content: "For employers — Vouch" },
-      { property: "og:description", content: "Candidates your own team vouches for, instead of a pile of cold applications." },
+      {
+        property: "og:description",
+        content: "Candidates your own team vouches for, instead of a pile of cold applications.",
+      },
       { property: "og:url", content: "https://vouch-entry-arena.lovable.app/employers" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -21,18 +29,19 @@ export const Route = createFileRoute("/employers")({
 });
 
 function Employers() {
-  const steps = WALKTHROUGH.find((t) => t.id === "employer")?.steps ?? [];
+  const { t } = useI18n();
+  const steps = WALKTHROUGH.find((tr) => tr.id === "employer")?.steps ?? [];
   return (
     <div className="mx-auto max-w-6xl px-5 py-14">
-      <PageIntro eyebrow="For employers" title="Hire people your own team vouches for.">
-        Instead of a pile of cold applications, you get candidates an employee of yours has already said yes to.
+      <PageIntro eyebrow={t("employers.eyebrow")} title={t("employers.title")}>
+        {t("employers.subtitle")}
       </PageIntro>
       <div className="mt-8 flex flex-wrap items-center gap-4">
         <a
           href={smsPilotHref()}
           className="inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-semibold text-accent-foreground shadow-soft"
         >
-          <MessageCircle className="h-5 w-5" aria-hidden="true" /> Text PILOT to start
+          <MessageCircle className="h-5 w-5" aria-hidden="true" /> {t("employers.ctaPilot")}
         </a>
         <Link to="/pricing" className="font-medium underline underline-offset-4">
           See what the pilot costs →
@@ -59,9 +68,13 @@ function Employers() {
         <div>
           <h2 className="font-display text-3xl font-semibold md:text-4xl">What you receive</h2>
           <p className="mt-3 text-muted-foreground">
-            A short summary for each candidate: the role, how well they fit, and who on your team vouched for them.
+            A short summary for each candidate: the role, how well they fit, and who on your team
+            vouched for them.
           </p>
-          <Link to="/refer" className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">
+          <Link
+            to="/refer"
+            className="mt-6 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground"
+          >
             Invite your team to refer
           </Link>
         </div>

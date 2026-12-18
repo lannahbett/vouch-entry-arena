@@ -8,6 +8,7 @@ import { FitReport } from "@/components/fit-report";
 import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import { VouchedCandidate } from "@/components/vouched-candidate";
 import type { StructuredFitReport } from "@/lib/fit-engine";
+import { useI18n } from "@/lib/i18n";
 import {
   API,
   WALKTHROUGH,
@@ -77,6 +78,7 @@ function readFileAsBase64(file: File): Promise<string> {
 }
 
 function TryPage() {
+  const { locale, t } = useI18n();
   const role = Route.useSearch().role ?? "seeker";
   const [turns, setTurns] = useState<Turn[]>([]);
   const [state, setState] = useState<SimState>({ stage: "idle" });
@@ -146,23 +148,29 @@ function TryPage() {
   }
 
   async function send(text: string, role: "seeker" | "referrer" = "seeker") {
-    const t = text.trim();
-    if (!t || sending) return;
+    const tText = text.trim();
+    if (!tText || sending) return;
     setSending(true);
     setInput("");
 
     const outgoingRole: Turn["from"] =
-      role === "referrer" || (brainStage === "sent" && /^(YES|FLAG|NO)$/i.test(t))
+      role === "referrer" || (brainStage === "sent" && /^(YES|FLAG|NO)$/i.test(tText))
         ? "referrer"
         : "seeker";
 
-    setTurns((prev) => [...prev, { from: outgoingRole, text: t }]);
+    setTurns((prev) => [...prev, { from: outgoingRole, text: tText }]);
 
     try {
       const res = await fetch(API.brain, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId, message: t, role: outgoingRole, channel: "web" }),
+        body: JSON.stringify({
+          sessionId,
+          message: tText,
+          role: outgoingRole,
+          channel: "web",
+          locale,
+        }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as BrainApiResult;
@@ -185,7 +193,7 @@ function TryPage() {
       }
       setTurns((prev) => [...prev, ...nextTurns]);
     } catch {
-      const fallback = simulateReply(state, t);
+      const fallback = simulateReply(state, tText);
       setState(fallback.state);
       setBrainStage(fallback.state.stage);
       setTurns((prev) => [
@@ -261,9 +269,8 @@ function TryPage() {
         <>
           <div className="mx-auto grid max-w-6xl gap-12 px-5 py-14 md:grid-cols-2">
             <div>
-              <PageIntro eyebrow="Simulator" title="Try the conversation">
-                This is exactly how Vouch feels over text. Start with START, then follow along — or
-                tap the suggestions.
+              <PageIntro eyebrow={t("try.eyebrow")} title={t("try.title")}>
+                {t("try.subtitle")}
               </PageIntro>
               <div className="mt-6">
                 <SampleBadge>Simulation — sample jobs and referrers, nothing is sent</SampleBadge>
@@ -285,21 +292,15 @@ function TryPage() {
                   onClick={() => fileInputRef.current?.click()}
                   className="inline-flex items-center gap-1.5 rounded-full border-2 border-primary/30 bg-primary/5 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
                 >
-                  <FileUp className="h-3.5 w-3.5" aria-hidden="true" /> Attach CV (PDF)
+                  <FileUp className="h-3.5 w-3.5" aria-hidden="true" /> {t("try.attachCv")}
                 </button>
               </div>
               <div className="mt-8 rounded-2xl border bg-card p-5">
                 <p className="text-xs font-medium uppercase tracking-wide text-accent">
-                  Smarter Fit · Real CV Review
+                  {t("try.cvEyebrow")}
                 </p>
-                <h2 className="mt-1 font-display text-lg font-semibold">
-                  Upload your real CV (PDF) for an honest fit check
-                </h2>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Send any LinkedIn or company job link in the chat and upload your PDF CV (or
-                  attach it directly in iMessage). Vouch reads your real skills and projects — raw
-                  PDFs are discarded immediately for privacy.
-                </p>
+                <h2 className="mt-1 font-display text-lg font-semibold">{t("try.cvTitle")}</h2>
+                <p className="mt-2 text-sm text-muted-foreground">{t("try.cvBody")}</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -307,7 +308,7 @@ function TryPage() {
                     onClick={() => fileInputRef.current?.click()}
                     className="inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                   >
-                    <FileUp className="h-4 w-4" aria-hidden="true" /> Upload your CV (PDF)
+                    <FileUp className="h-4 w-4" aria-hidden="true" /> {t("try.cvButton")}
                   </button>
                   <button
                     type="button"
@@ -323,7 +324,7 @@ function TryPage() {
                     }}
                     className="rounded-full border bg-background px-4 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-50"
                   >
-                    See sample report
+                    {t("try.sampleReport")}
                   </button>
                 </div>
                 {cvUploadError && (
@@ -371,7 +372,7 @@ function TryPage() {
                 </p>
               </div>
               <button onClick={reset} className="mt-6 text-sm text-muted-foreground underline">
-                Start over
+                {t("try.startOver")}
               </button>
               <ScanToText
                 title="Prefer real texts? Scan this"
@@ -383,7 +384,7 @@ function TryPage() {
                 <div className="h-[460px] space-y-2 overflow-y-auto p-4" aria-live="polite">
                   {turns.length === 0 && (
                     <p className="pt-40 text-center text-sm text-muted-foreground">
-                      Text START to begin
+                      {t("try.startPrompt")}
                     </p>
                   )}
                   {turns.map((t, i) => (
@@ -419,7 +420,7 @@ function TryPage() {
                   <input
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
-                    placeholder="Text message or job link"
+                    placeholder={t("try.inputPlaceholder")}
                     aria-label="Message"
                     className="min-w-0 flex-1 rounded-full border bg-background px-4 py-2 text-sm outline-hidden focus:ring-2 focus:ring-ring"
                   />
@@ -438,8 +439,7 @@ function TryPage() {
                   href="#fit-report-section"
                   className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-primary/10 px-4 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary/15"
                 >
-                  ✨ Your Fit Report{fitCardUrl ? " & Shareable Card are" : " is"} ready — Jump to
-                  card ↓
+                  ✨ {fitCardUrl ? t("try.jumpReportWithCard") : t("try.jumpReport")}
                 </a>
               )}
             </div>

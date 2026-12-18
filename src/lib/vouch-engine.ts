@@ -99,9 +99,12 @@ export type JobEvaluation = {
   realReferrer?: ReferrerRecord;
 };
 
+export type BrainLocale = "en" | "pt-BR" | "es";
+
 export type BrainSession = {
   sessionId: string;
   stage: BrainStage;
+  locale?: BrainLocale;
   activeRole?: RoleIntent;
   awaitingFeedback?: boolean;
   fitCardPending?: boolean;
@@ -122,6 +125,7 @@ export type BrainRequest = {
   message: string;
   role?: "seeker" | "referrer";
   channel?: "web" | "linq";
+  locale?: BrainLocale;
   messageId?: string;
   seekerChatId?: string;
   seekerPhone?: string;
@@ -927,6 +931,69 @@ function buildReferrerPreview(profile: SeekerProfile, job: JobEvaluation): strin
   ].join("\n");
 }
 
+function detectMessageLocale(text: string): {
+  locale: BrainLocale;
+  explicitSwitch: boolean;
+  isGreeting: boolean;
+} | null {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return null;
+  if (/^(pt|pt-br|portugues|português|br)$/.test(clean)) {
+    return { locale: "pt-BR", explicitSwitch: true, isGreeting: true };
+  }
+  if (/^(es|espanol|español|spanish)$/.test(clean)) {
+    return { locale: "es", explicitSwitch: true, isGreeting: true };
+  }
+  if (/^(en|english|ingl[eê]s)$/.test(clean)) {
+    return { locale: "en", explicitSwitch: true, isGreeting: true };
+  }
+  if (
+    /^(ol[aá]|oi|bom\s+dia|boa\s+tarde|boa\s+noite|come[çc]ar|iniciar\s+em\s+portugu[eê]s)[\s!.,?]*$/.test(
+      clean,
+    )
+  ) {
+    return { locale: "pt-BR", explicitSwitch: false, isGreeting: true };
+  }
+  if (
+    /^(hola|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|empezar|comenzar)[\s!.,?]*$/.test(
+      clean,
+    )
+  ) {
+    return { locale: "es", explicitSwitch: false, isGreeting: true };
+  }
+  return null;
+}
+
+function localizedGreeting(locale: BrainLocale): string {
+  if (locale === "pt-BR") {
+    return "Olá! 👋 Sou a Vouch. Ajudo você a encontrar um colaborador que possa indicar você. Primeiro, qual é o seu nome, sua última faculdade e seu empregador mais recente? (Ex: Ana, USP, Nubank)";
+  }
+  if (locale === "es") {
+    return "¡Hola! 👋 Soy Vouch. Te ayudo a encontrar a un empleado que pueda referirte. Primero, ¿cuál es tu nombre, tu última universidad y tu empleador más reciente? (Ej: Ana, UNAM, Mercado Libre)";
+  }
+  return "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?";
+}
+
+function localizedPostOnboarding(locale: BrainLocale, name: string): string {
+  if (locale === "pt-BR") {
+    return `Obrigado, ${name}! Agora envie o link de qualquer vaga (LinkedIn ou site da empresa) — e você pode anexar seu CV (PDF) aqui ou em /profile para uma análise real de fit. Dica: vagas em /companies já têm colaboradores verificados.`;
+  }
+  if (locale === "es") {
+    return `¡Gracias, ${name}! Ahora envíame cualquier enlace de vacante (LinkedIn o portal de empresa) — y puedes adjuntar tu CV (PDF) aquí o en /profile para una revisión real de ajuste. Consejo: las vacantes en /companies ya tienen empleados verificados.`;
+  }
+  return `Thanks, ${name}! Now send me any job link (LinkedIn or company careers) — and feel free to attach your CV (PDF) here or upload it at /profile for a real AI CV review. Tip: jobs at /companies already have verified insiders.`;
+}
+
+function localizedStopReply(locale: BrainLocale): string {
+  if (locale === "pt-BR") {
+    return "Combinado — você não receberá mais mensagens da Vouch. Envie START quando quiser voltar.";
+  }
+  if (locale === "es") {
+    return "Listo — no recibirás más mensajes de Vouch. Envía START cuando quieras volver.";
+  }
+  return "Got it — you won't receive more texts from Vouch. Text START anytime if you'd like to come back.";
+}
+
 function isSuspiciousPaymentMessage(text: string): boolean {
   return /\b(pay|fee|venmo|paypal|wire|money|cash|crypto)\b.*\b(refer|referral|vouch)\b|\b(refer|referral)\b.*\b(fee|pay|money|cost)\b/i.test(
     text,
@@ -943,6 +1010,15 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   const cmd = text.toUpperCase();
   const role = req.role ?? "seeker";
   const isLinq = req.channel === "linq";
+
+  if (req.locale) {
+    session.locale = req.locale;
+  }
+  const detectedLocale = detectMessageLocale(text);
+  if (detectedLocale) {
+    session.locale = detectedLocale.locale;
+  }
+  const activeLocale: BrainLocale = session.locale ?? "en";
   const privacyNotice =
     "Candidate contact details and CV stay private until a verified referrer replies YES.";
 
@@ -1218,16 +1294,14 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     `Welcome back, ${ref.name}! You are active as an insider for ${ref.company}. We will text you when a candidate matches your background. (Text SEEK if you're looking for a job yourself.)`;
 
   // Global trust & safety commands
-  if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
+  if (cmd === "STOP" || cmd === "UNSUBSCRIBE" || cmd === "PARAR") {
     session.optedOut = true;
     delete session.awaitingFeedback;
     delete session.fitCardPending;
     if (req.seekerPhone) {
       markReferrerOptedOutByPhone(req.seekerPhone);
     }
-    return finish([
-      "Got it — you won't receive more texts from Vouch. Text START anytime if you'd like to come back.",
-    ]);
+    return finish([localizedStopReply(activeLocale)]);
   }
 
   if (cmd === "REPORT" || isSuspiciousPaymentMessage(text)) {
@@ -1489,6 +1563,16 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     return finish([referrerReply, seekerNotification], { seekerNotification });
   }
 
+  // Explicit language switch command (PT / ES / EN) or START (or localized greeting on idle)
+  if (detectedLocale?.explicitSwitch) {
+    delete session.optedOut;
+    if (session.stage === "idle") {
+      session.activeRole = "seeker";
+      session.stage = "onboarding";
+    }
+    return finish([localizedGreeting(activeLocale)]);
+  }
+
   // Explicit START: recognize verified referrers first without forcing seeker onboarding
   if (cmd === "START") {
     delete session.optedOut;
@@ -1503,9 +1587,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.partialProfile;
     delete session.pendingJobText;
     delete session.referralStatus;
-    return finish([
-      "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
-    ]);
+    return finish([localizedGreeting(activeLocale)]);
   }
 
   // If currently in referrer mode and they paste a job link, switch smoothly to seeker mode without wiping anything
@@ -1567,14 +1649,12 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         ]);
       }
 
-      // Auto-start on natural greetings ("hi", "hey", "hello", "can you help me get referred?")
-      if (isGreetingOrStart(text)) {
+      // Auto-start on natural greetings ("hi", "hey", "hello", "olá", "oi", "hola")
+      if (isGreetingOrStart(text) || detectedLocale?.isGreeting) {
         session.activeRole = "seeker";
         session.stage = "onboarding";
         delete session.partialProfile;
-        return finish([
-          "Hi! 👋 I'm Vouch. I help you find someone who can refer you. First, what's your name, the last place you studied, and your most recent employer?",
-        ]);
+        return finish([localizedGreeting(activeLocale)]);
       }
 
       return finish([
@@ -1623,9 +1703,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         return finish([`Thanks, ${merged.name}! Checking the job link you sent…`, ...jobReplies]);
       }
 
-      return finish([
-        `Thanks, ${merged.name}! Now send me any job link (LinkedIn or company careers) — and feel free to attach your CV (PDF) here or upload it at /profile for a real AI CV review. Tip: jobs at /companies already have verified insiders.`,
-      ]);
+      return finish([localizedPostOnboarding(activeLocale, merged.name)]);
     }
 
     case "awaiting_job":
