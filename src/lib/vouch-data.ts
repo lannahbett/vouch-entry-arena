@@ -104,6 +104,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.6.2",
+    date: "December 18, 2026",
+    title: "Complete Security Audit Pass, Fit Card Fix & /privacy + /terms",
+    fromFeedback: true,
+    items: [
+      "Hardened /api/profile: GET without a valid profileToken returns only { found }, POST updates and DELETE enforce profileToken (401 without it), and all methods are IP rate-limited.",
+      "Eliminated OTP leaks: /api/referrers never returns verificationCode in HTTP responses, verificationToken stores only a SHA-256 OTP hash, and LinkedIn sign-ups queue as pending_review instead of instant verified.",
+      "Injected strict HTTP security headers (CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy) directly on every Worker response in src/server.ts, and added /privacy and /terms pages.",
+      "Fixed Fit Card link spam on STOP/REPORT/invalid messages, redacted full seeker names on /api/turns during onboarding, excluded web simulation chats from real seekersOnboarded, fixed localStorage visitor + ?ref= tracking, fixed Personio subdomain company detection, stopped inventing roles on 404 links, accepted comma-separated skills without SKILLS:, and cleaned BT company metadata.",
+    ],
+  },
+  {
     version: "v0.6.1",
     date: "December 17, 2026",
     title: "Security Hardening & UX Polish",
@@ -625,11 +637,16 @@ export function smsPilotHref(): string {
  * Shown first on /companies and the home page with a "verified referrer" tag.
  */
 /** `aliases` are other spellings the live list may use for the same company. */
-export type RealCompany = { name: string; industry: string; aliases?: string[] };
+export type RealCompany = { name: string; industry: string; city?: string; aliases?: string[] };
 
 export const REAL_COMPANIES: RealCompany[] = [
-  { name: "Eaton", industry: "Power management" },
-  { name: "BT", industry: "Telecommunications", aliases: ["British Telecommunications"] },
+  { name: "Eaton", industry: "Power management", city: "Global · EU / US" },
+  {
+    name: "BT",
+    industry: "Telecommunications",
+    city: "United Kingdom · Global",
+    aliases: ["British Telecommunications"],
+  },
 ];
 
 export type FaqItem = { q: string; a: string };

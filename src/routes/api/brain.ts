@@ -223,6 +223,7 @@ export async function handleBrainPost(
   if (jobMeta.title) req.resolvedJobTitle = jobMeta.title;
   if (jobMeta.company) req.resolvedJobCompany = jobMeta.company;
   if (jobMeta.blocked) req.resolvedJobBlocked = true;
+  if (jobMeta.notFound) req.resolvedJobUnreachable = true;
 
   const baseResult = processBrainMessage(req);
   const enrichedAI = await enrichBrainResponseWithAI(

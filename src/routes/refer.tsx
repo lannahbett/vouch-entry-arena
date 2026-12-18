@@ -63,6 +63,7 @@ function Refer() {
     company: string;
     domain: string;
     method: VerificationMethod;
+    pendingReview?: boolean;
   } | null>(null);
   const [codeInput, setCodeInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -143,11 +144,12 @@ function Refer() {
         return;
       }
 
-      if (data.verified || data.verificationMethod === "linkedin") {
+      if (data.verificationMethod === "linkedin") {
         setVerifiedCompany({
           company: data.company ?? String(fd.get("company") ?? ""),
           domain: data.companyDomain ?? "",
           method: "linkedin",
+          pendingReview: !data.verified,
         });
         setPending(null);
         return;
@@ -245,11 +247,22 @@ function Refer() {
             <div className="py-8 text-center">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
                 <BadgeCheck className="h-4 w-4" />{" "}
-                {verifiedCompany.method === "linkedin"
-                  ? `LinkedIn-verified at ${verifiedCompany.company}`
-                  : `Domain-verified at ${verifiedCompany.company} (@${verifiedCompany.domain})`}
+                {verifiedCompany.pendingReview
+                  ? `Pending review · ${verifiedCompany.company}`
+                  : verifiedCompany.method === "linkedin"
+                    ? `LinkedIn-verified at ${verifiedCompany.company}`
+                    : `Domain-verified at ${verifiedCompany.company} (@${verifiedCompany.domain})`}
               </span>
-              <p className="mt-4 font-display text-3xl">You're in! 🎉</p>
+              <p className="mt-4 font-display text-3xl">
+                {verifiedCompany.pendingReview ? "Profile received!" : "You're in! 🎉"}
+              </p>
+              {verifiedCompany.pendingReview && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  To protect candidate privacy, LinkedIn sign-ups go through a quick manual check
+                  before appearing on /companies or receiving referral requests. Want instant
+                  verification? Use your work email (deleted right after 1 code).
+                </p>
+              )}
               {verifiedCompany.method === "work_email" && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Your work email has been permanently deleted — only your company domain is kept.
@@ -274,18 +287,8 @@ function Refer() {
               <p className="text-sm text-muted-foreground">
                 {pending.emailSent
                   ? `We emailed a 6-digit code to your @${pending.companyDomain} inbox (check spam if you don't see it). Enter it below to go live.`
-                  : `Email delivery isn't connected yet — enter the instant 6-digit code below to confirm your @${pending.companyDomain} registration:`}
+                  : `We couldn't reach your @${pending.companyDomain} inbox right now (some corporate IT filters block external senders). Try again or switch to LinkedIn sign-up.`}
               </p>
-              {pending.verificationCode && (
-                <div className="rounded-2xl bg-secondary p-4 text-center">
-                  <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                    One-time verification code
-                  </p>
-                  <p className="mt-1 font-mono text-2xl font-semibold tracking-widest">
-                    {pending.verificationCode}
-                  </p>
-                </div>
-              )}
               <label className="block text-sm font-medium">
                 6-digit verification code
                 <input

@@ -20,6 +20,7 @@ export type ResolvedJobMetadata = {
   company?: string;
   canonicalUrl?: string;
   blocked?: boolean;
+  notFound?: boolean;
 };
 
 const GENERIC_PATH_SEGMENTS = new Set([
@@ -442,22 +443,27 @@ export async function resolveJobMetadataFromUrl(
         ...(fallbackCompany ? { company: fallbackCompany } : {}),
         ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
         blocked: res ? res.status === 401 || res.status === 403 || res.status === 999 : false,
+        notFound: !res || res.status === 404 || res.status === 410 || res.status >= 500,
       };
     }
 
     const html = (await res.text()).slice(0, 65_536);
     const extracted = parseHtmlJobMetadata(html, host);
+    // For ATS subdomains (e.g. <company>.jobs.personio.de), the subdomain IS the company name —
+    // never let a city suffix in <title> ("Frontend Engineer - Munich") override it!
+    const resolvedCompany = atsCompany ?? extracted.company ?? linkedIn.companyGuess;
     return {
       ...extracted,
+      ...(resolvedCompany ? { company: resolvedCompany } : {}),
       ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
       ...(!extracted.title && linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
-      ...(!extracted.company && fallbackCompany ? { company: fallbackCompany } : {}),
     };
   } catch {
     return {
       ...(linkedIn.titleGuess ? { title: linkedIn.titleGuess } : {}),
       ...(fallbackCompany ? { company: fallbackCompany } : {}),
       ...(linkedIn.canonicalUrl ? { canonicalUrl: linkedIn.canonicalUrl } : {}),
+      notFound: true,
     };
   } finally {
     clearTimeout(timer);

@@ -43,7 +43,28 @@ function Profile() {
   const [statusMessage, setStatusMessage] = useState("");
   const [warningMessage, setWarningMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [profileToken, setProfileToken] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function getStoredToken(rawPhone: string): string {
+    if (profileToken) return profileToken;
+    try {
+      const key = `vouch_profile_tok_${rawPhone.replace(/[^\d+]/g, "")}`;
+      return window.sessionStorage.getItem(key) ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  function storeToken(rawPhone: string, tok: string) {
+    setProfileToken(tok);
+    try {
+      const key = `vouch_profile_tok_${rawPhone.replace(/[^\d+]/g, "")}`;
+      window.sessionStorage.setItem(key, tok);
+    } catch {
+      // Ignore restricted storage
+    }
+  }
 
   function clearSelectedFile() {
     setCvFileName("");
@@ -91,15 +112,20 @@ function Profile() {
     setStatusMessage("");
     setSaving(true);
     try {
+      const existingToken = getStoredToken(cleanPhone);
       const res = await fetch(API.profile, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(existingToken ? { Authorization: `Bearer ${existingToken}` } : {}),
+        },
         body: JSON.stringify({
-          phone: phone.trim(),
+          phone: cleanPhone,
           schools,
           employers,
           skills,
           cvSummary,
+          ...(existingToken ? { profileToken: existingToken } : {}),
           ...(cvFileName ? { cvFileName } : {}),
           ...(cvPdfBase64 ? { cvPdfBase64, cvMimeType } : {}),
         }),
@@ -107,6 +133,7 @@ function Profile() {
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
+        profileToken?: string;
         cvExtracted?: boolean;
         cvWarning?: string;
         needsPaste?: boolean;
@@ -121,6 +148,9 @@ function Profile() {
         }
         setErrorMessage(data.error ?? "Could not save your profile. Please check your number.");
         return;
+      }
+      if (data.profileToken) {
+        storeToken(cleanPhone, data.profileToken);
       }
       const extractedNote =
         data.cvExtracted && data.extractedSkills && data.extractedSkills.length > 0
@@ -153,19 +183,27 @@ function Profile() {
     setStatusMessage("");
     setDeleting(true);
     try {
-      const res = await fetch(`${API.profile}?phone=${encodeURIComponent(phone.trim())}`, {
-        method: "DELETE",
-      });
+      const cleanPhone = phone.trim();
+      const tok = getStoredToken(cleanPhone);
+      const tokenParam = tok ? `&token=${encodeURIComponent(tok)}` : "";
+      const res = await fetch(
+        `${API.profile}?phone=${encodeURIComponent(cleanPhone)}${tokenParam}`,
+        {
+          method: "DELETE",
+          ...(tok ? { headers: { Authorization: `Bearer ${tok}` } } : {}),
+        },
+      );
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
         setErrorMessage(data.error ?? "Could not delete profile.");
         return;
       }
+      setProfileToken("");
       setSchools("");
       setEmployers("");
       setSkills("");
       setCvSummary("");
-      setCvFileName("");
+      clearSelectedFile();
       setStatusMessage("Done — your saved profile and CV summary have been permanently deleted.");
     } catch {
       setErrorMessage("Network error while deleting your profile.");

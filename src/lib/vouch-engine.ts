@@ -92,6 +92,7 @@ export type JobEvaluation = {
   gaps: string[];
   cvTip: string;
   fitReport?: StructuredFitReport;
+  fitCardUrl?: string;
   matchedBy?: "school" | "employer";
   matchedValue?: string;
   referrerAlias?: string;
@@ -103,6 +104,7 @@ export type BrainSession = {
   stage: BrainStage;
   activeRole?: RoleIntent;
   awaitingFeedback?: boolean;
+  fitCardPending?: boolean;
   profile?: SeekerProfile;
   partialProfile?: PartialProfile;
   pendingJobText?: string;
@@ -126,6 +128,7 @@ export type BrainRequest = {
   resolvedJobTitle?: string;
   resolvedJobCompany?: string;
   resolvedJobBlocked?: boolean;
+  resolvedJobUnreachable?: boolean;
 };
 
 export type ReferrerDispatch = {
@@ -255,13 +258,35 @@ export function redactText(input: string, namesToMask: string[] = []): string {
     },
   );
 
-  // Mask seeker first/full name if known
+  // Mask seeker first/full name (and individual name words so "Sara Malik" masks both "Sara" and "Malik")
   for (const rawName of namesToMask) {
     const clean = rawName.trim();
     if (clean.length < 2) continue;
-    const masked = `${clean[0]}***`;
-    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp(`\\b${escaped}\\b`, "gi"), masked);
+    const parts = clean.split(/\s+/).filter((p) => p.length >= 2);
+    const targets = parts.length > 1 ? [clean, ...parts] : [clean];
+    for (const part of targets) {
+      const masked = `${part[0]}***`;
+      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(`\\b${escaped}\\b`, "gi"), masked);
+    }
+  }
+
+  // Mask onboarding 3-part intros ("Sara Malik, LUMS, Careem" -> "S***, LUMS, Careem") even if name wasn't saved yet
+  if (
+    /^[A-Za-z][A-Za-z'-]+(?:\s+[A-Za-z][A-Za-z'-]+){0,2},\s*[^,\n]{2,50},\s*[^,\n]{2,50}$/.test(
+      out.trim(),
+    )
+  ) {
+    const trimmedOut = out.trim();
+    const firstComma = trimmedOut.indexOf(",");
+    const leadName = trimmedOut.slice(0, firstComma).trim();
+    if (
+      leadName &&
+      !leadName.includes("***") &&
+      !/^(skills?|react|python|java|sql|figma|start)$/i.test(leadName)
+    ) {
+      out = `${leadName[0]}***${trimmedOut.slice(firstComma)}`;
+    }
   }
 
   return out;
@@ -669,15 +694,23 @@ function extractFromPastedDescription(
     )
     .trim();
 
-  // 2. "Role at Company" (with optional trailing " — description" or next lines)
-  const atMatch = cleanedFirstLine.match(
-    /^([A-Za-z][A-Za-z0-9 /&+().-]{2,65}?)\s+(?:role\s+|position\s+|job\s+)?at\s+([A-Za-z0-9][A-Za-z0-9 &.'-]{1,45}?)(?:\s*(?:[-–—|,:]|$))/i,
-  );
-  if (atMatch?.[1] && atMatch[2]) {
-    const title = cleanPastedField(atMatch[1].replace(/\s+(?:role|position|job)$/i, ""), 72);
-    const company = cleanPastedField(atMatch[2], 50);
-    if (title.length >= 2 && company.length >= 2) {
-      return { title, company };
+  // 2. "Role at Company" on any of the first 3 lines (supports pasted job descriptions with headers/lead-ins)
+  for (const rawLine of lines.slice(0, 3)) {
+    const lineCandidate = rawLine
+      .replace(
+        /^(?:i\s+(?:want|would\s+like|need|'d\s+like)\s+(?:a\s+referral\s+for|to\s+apply\s+(?:for|to))\s+(?:a|an|the)?\s*|(?:looking|applying)\s+for\s+(?:a|an|the)?\s*|we\s+are\s+(?:hiring|looking\s+for)\s+(?:a|an|the)?\s*)/i,
+        "",
+      )
+      .trim();
+    const atMatch = lineCandidate.match(
+      /^([A-Za-z][A-Za-z0-9 /&+().-]{2,65}?)\s+(?:role\s+|position\s+|job\s+)?at\s+([A-Za-z0-9][A-Za-z0-9 &.'-]{1,45}?)(?:\s*(?:[-–—|,:]|$))/i,
+    );
+    if (atMatch?.[1] && atMatch[2]) {
+      const title = cleanPastedField(atMatch[1].replace(/\s+(?:role|position|job)$/i, ""), 72);
+      const company = cleanPastedField(atMatch[2], 50);
+      if (title.length >= 2 && company.length >= 2) {
+        return { title, company };
+      }
     }
   }
 
@@ -944,7 +977,13 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     };
   }
 
-  const namesToMask = session.profile?.name ? [session.profile.name] : [];
+  const namesToMask: string[] = [];
+  if (session.profile?.name) namesToMask.push(session.profile.name);
+  if (session.partialProfile?.name) namesToMask.push(session.partialProfile.name);
+  if ((session.stage === "idle" || session.stage === "onboarding") && text.length > 0) {
+    const guessedIntro = extractOnboardingFields(text);
+    if (guessedIntro.name) namesToMask.push(guessedIntro.name);
+  }
 
   // Record inbound turn safely (redacted!)
   if (text.length > 0) {
@@ -1061,7 +1100,15 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           : undefined);
       const resolvedTitle = req.resolvedJobTitle?.trim() || urlCheck.titleGuess || "Product Role";
 
-      if (urlCheck.blocked || (req.resolvedJobBlocked && !resolvedCompany) || !resolvedCompany) {
+      const unreachableWithoutTitle =
+        Boolean(req.resolvedJobUnreachable) && !req.resolvedJobTitle?.trim();
+
+      if (
+        urlCheck.blocked ||
+        unreachableWithoutTitle ||
+        (req.resolvedJobBlocked && !resolvedCompany) ||
+        !resolvedCompany
+      ) {
         session.stage = "awaiting_paste";
         session.pendingJobUrl = inlineUrl;
         if (urlCheck.isLinkedIn) {
@@ -1070,7 +1117,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           ];
         }
         return [
-          "I couldn't open or read the company from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
+          "I couldn't open or read the role from that job page. Please paste the job title, company, and description here, and I'll check it for you.",
         ];
       }
 
@@ -1085,6 +1132,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         storedProfile,
       );
       session.job = evaluation;
+      session.fitCardPending = true;
 
       const fitSummaryLine =
         evaluation.fitReport && evaluation.fitReport.score !== null
@@ -1130,6 +1178,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         inputText,
       );
       session.job = evaluation;
+      session.fitCardPending = true;
 
       const fitSummaryLine =
         evaluation.fitReport && evaluation.fitReport.score !== null
@@ -1172,6 +1221,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   if (cmd === "STOP" || cmd === "UNSUBSCRIBE") {
     session.optedOut = true;
     delete session.awaitingFeedback;
+    delete session.fitCardPending;
     if (req.seekerPhone) {
       markReferrerOptedOutByPhone(req.seekerPhone);
     }
@@ -1182,6 +1232,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
   if (cmd === "REPORT" || isSuspiciousPaymentMessage(text)) {
     session.reported = true;
+    delete session.fitCardPending;
     return finish([
       "Thanks for telling us. Referrals on Vouch are always free — never pay anyone for a referral. We have flagged this for review, and you can reply REPORT anytime to restrict a suspicious account.",
     ]);
@@ -1196,6 +1247,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.referralStatus;
     delete session.optedOut;
     delete session.awaitingFeedback;
+    delete session.fitCardPending;
     delete session.activeRole;
     session.stage = "idle";
     deleteSeekerProfile(sessionId);
@@ -1208,8 +1260,28 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     ]);
   }
 
-  // v0.5 SKILLS command: lets seekers add real skills/tech stack over text for honest Smarter Fit scoring
-  const skillsCmd = parseSkillsCommand(text);
+  function parseBareSkillsList(raw: string): { skills: string[]; raw: string } | null {
+    if (!session.profile) return null;
+    if (session.stage !== "awaiting_job" && session.stage !== "awaiting_ask") return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 240 || trimmed.includes("\n") || extractFirstUrl(trimmed)) {
+      return null;
+    }
+    if (/\bat\b/i.test(trimmed)) return null;
+    const parts = trimmed
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length < 2 || parts.some((p) => p.length > 36)) return null;
+    const skillKeywordRe =
+      /\b(react|typescript|javascript|python|java|sql|figma|ux|ui|sap|excel|node|aws|gcp|docker|kubernetes|tailwind|jest|vitest|next\.?js|vue|angular|graphql|html|css|git|ci\/cd|product|analytics|salesforce|hubspot|crm|marketing|agile|scrum|tableau|power\s*bi|frontend|backend|fullstack|design|research|prototyping|management|operations|recruiting|sales|years?|yrs?)\b/i;
+    const looksLikeSkills = parts.length >= 3 || skillKeywordRe.test(trimmed);
+    if (!looksLikeSkills) return null;
+    return { skills: parts.slice(0, 16), raw: trimmed };
+  }
+
+  // v0.5 SKILLS command (plus bare comma-separated skill lists after onboarding, e.g. "React, TypeScript, Figma")
+  const skillsCmd = parseSkillsCommand(text) ?? parseBareSkillsList(text);
   if (skillsCmd) {
     if (skillsCmd.skills.length === 0) {
       return finish([
@@ -1247,6 +1319,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       session.job.strengths = refreshedReport.strengths.map((s) => s.title);
       session.job.gaps = refreshedReport.improvements.map((i) => i.title);
       session.job.cvTip = refreshedReport.cvSuggestion.action;
+      session.fitCardPending = true;
       return finish(
         [
           `Saved your skills (${skillList})!`,
@@ -1488,7 +1561,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         };
         delete session.partialProfile;
         session.stage = "awaiting_job";
-        recordSeekerOnboarded(sessionId);
+        if (isLinq) recordSeekerOnboarded(sessionId);
         return finish([
           `Thanks, ${introFields.name}! Now send me a job link. Tip: jobs at our connector companies (/companies) have the best chance of a match.`,
         ]);
@@ -1540,7 +1613,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       };
       delete session.partialProfile;
       session.stage = "awaiting_job";
-      recordSeekerOnboarded(sessionId);
+      if (isLinq) recordSeekerOnboarded(sessionId);
 
       // If they sent a job link earlier, evaluate it right away without making them paste it twice
       if (session.pendingJobText) {
@@ -1581,6 +1654,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           proUnlocked: creditUse.consumed,
         });
         session.job.fitReport = report;
+        session.fitCardPending = true;
         return finish(
           [
             formatFitReportForText(report, {
@@ -1626,6 +1700,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           proUnlocked: creditUse.consumed,
         });
         session.job.fitReport = report;
+        session.fitCardPending = true;
         return finish(
           [
             formatFitReportForText(report, {
@@ -1897,7 +1972,7 @@ export async function applyExtractedCvToSession(params: {
     };
     if (session.stage === "idle" || session.stage === "onboarding") {
       session.stage = "awaiting_job";
-      recordSeekerOnboarded(params.sessionId);
+      if (isLinq) recordSeekerOnboarded(params.sessionId);
     }
   }
 
@@ -1949,6 +2024,7 @@ export async function applyExtractedCvToSession(params: {
     );
     session.job.fitReport = smartReport;
     if (smartReport.score !== null) session.job.fitPercent = smartReport.score;
+    session.fitCardPending = true;
 
     const replies = [
       `Got your CV${fileLabel}! ${skillSummary}`,
@@ -1997,38 +2073,49 @@ export async function attachShareableFitCard(
   deps?: { writeJson?: typeof writePersistentJson; seekerPhone?: string },
 ): Promise<BrainResponse> {
   const session = sessions.get(res.sessionId);
-  if (!session?.job) return res;
+  if (!session?.job || !session.fitCardPending) return res;
+  delete session.fitCardPending;
+
+  if (session.optedOut || session.reported || res.stage === "idle") {
+    return res;
+  }
 
   const noInsiderYet = session.stage === "awaiting_job" && !session.job.matchedBy;
   const report = res.fitReport ?? (noInsiderYet ? session.job.fitReport : undefined);
   if (!report) return res;
 
-  const profileKey = deps?.seekerPhone ?? res.sessionId;
-  const stored = getSeekerProfile(profileKey) ?? getSeekerProfile(res.sessionId);
-  const created = await createShareableFitCard(
-    {
-      report,
-      ...(session.profile?.school ? { school: session.profile.school } : {}),
-      ...(session.profile?.employer ? { employer: session.profile.employer } : {}),
-      ...(session.profile?.name ? { seekerNameToScrub: session.profile.name } : {}),
-      ...(stored?.skills.length ? { skills: stored.skills } : {}),
-    },
-    deps?.writeJson ? { writeJson: deps.writeJson } : undefined,
-  );
+  // Reuse an already-minted Fit Card for this job unless a fresher fitReport was just computed
+  let shareUrl = session.job.fitCardUrl;
+  if (!shareUrl || res.fitReport) {
+    const profileKey = deps?.seekerPhone ?? res.sessionId;
+    const stored = getSeekerProfile(profileKey) ?? getSeekerProfile(res.sessionId);
+    const created = await createShareableFitCard(
+      {
+        report,
+        ...(session.profile?.school ? { school: session.profile.school } : {}),
+        ...(session.profile?.employer ? { employer: session.profile.employer } : {}),
+        ...(session.profile?.name ? { seekerNameToScrub: session.profile.name } : {}),
+        ...(stored?.skills.length ? { skills: stored.skills } : {}),
+      },
+      deps?.writeJson ? { writeJson: deps.writeJson } : undefined,
+    );
+    shareUrl = created.shareUrl;
+    session.job.fitCardUrl = shareUrl;
+  }
 
   const nextReplies = [...res.replies];
-  if (noInsiderYet && nextReplies.length > 0) {
+  if (noInsiderYet && nextReplies.length > 0 && shareUrl) {
     const lastIdx = nextReplies.length - 1;
     const current = nextReplies[lastIdx] ?? "";
     if (!current.includes("/card/")) {
       nextReplies[lastIdx] =
-        `${current}\n\nShare your anonymized Fit Card with a connection or Talent Sourcer at ${report.company} (zero contact details shown): ${created.shareUrl}`;
+        `${current}\n\nShare your anonymized Fit Card with a connection or Talent Sourcer at ${report.company} (zero contact details shown): ${shareUrl}`;
     }
   }
 
   return {
     ...res,
     replies: nextReplies,
-    fitCardUrl: created.shareUrl,
+    fitCardUrl: shareUrl,
   };
 }

@@ -16,9 +16,11 @@ import { Route as EmployersRouteImport } from './routes/employers'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as MirrorRouteImport } from './routes/mirror'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReferRouteImport } from './routes/refer'
 import { Route as StoryRouteImport } from './routes/story'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiBadgesRouteImport } from './routes/api/badges'
 import { Route as ApiBrainRouteImport } from './routes/api/brain'
@@ -74,6 +76,11 @@ const PricingRoute = PricingRouteImport.update({
   path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -87,6 +94,11 @@ const ReferRoute = ReferRouteImport.update({
 const StoryRoute = StoryRouteImport.update({
   id: '/story',
   path: '/story',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TryRoute = TryRouteImport.update({
@@ -193,9 +205,11 @@ export interface FileRoutesByFullPath {
   '/faq': typeof FaqRoute
   '/mirror': typeof MirrorRoute
   '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
   '/story': typeof StoryRoute
+  '/terms': typeof TermsRoute
   '/try': typeof TryRoute
   '/api/badges': typeof ApiBadgesRoute
   '/api/brain': typeof ApiBrainRoute
@@ -224,9 +238,11 @@ export interface FileRoutesByTo {
   '/faq': typeof FaqRoute
   '/mirror': typeof MirrorRoute
   '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
   '/story': typeof StoryRoute
+  '/terms': typeof TermsRoute
   '/try': typeof TryRoute
   '/api/badges': typeof ApiBadgesRoute
   '/api/brain': typeof ApiBrainRoute
@@ -256,9 +272,11 @@ export interface FileRoutesById {
   '/faq': typeof FaqRoute
   '/mirror': typeof MirrorRoute
   '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/refer': typeof ReferRoute
   '/story': typeof StoryRoute
+  '/terms': typeof TermsRoute
   '/try': typeof TryRoute
   '/api/badges': typeof ApiBadgesRoute
   '/api/brain': typeof ApiBrainRoute
@@ -289,9 +307,11 @@ export interface FileRouteTypes {
     | '/faq'
     | '/mirror'
     | '/pricing'
+    | '/privacy'
     | '/profile'
     | '/refer'
     | '/story'
+    | '/terms'
     | '/try'
     | '/api/badges'
     | '/api/brain'
@@ -320,9 +340,11 @@ export interface FileRouteTypes {
     | '/faq'
     | '/mirror'
     | '/pricing'
+    | '/privacy'
     | '/profile'
     | '/refer'
     | '/story'
+    | '/terms'
     | '/try'
     | '/api/badges'
     | '/api/brain'
@@ -351,9 +373,11 @@ export interface FileRouteTypes {
     | '/faq'
     | '/mirror'
     | '/pricing'
+    | '/privacy'
     | '/profile'
     | '/refer'
     | '/story'
+    | '/terms'
     | '/try'
     | '/api/badges'
     | '/api/brain'
@@ -383,9 +407,11 @@ export interface RootRouteChildren {
   FaqRoute: typeof FaqRoute
   MirrorRoute: typeof MirrorRoute
   PricingRoute: typeof PricingRoute
+  PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   ReferRoute: typeof ReferRoute
   StoryRoute: typeof StoryRoute
+  TermsRoute: typeof TermsRoute
   TryRoute: typeof TryRoute
   ApiBadgesRoute: typeof ApiBadgesRoute
   ApiBrainRoute: typeof ApiBrainRoute
@@ -458,6 +484,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/profile': {
       id: '/profile'
       path: '/profile'
@@ -477,6 +510,13 @@ declare module '@tanstack/react-router' {
       path: '/story'
       fullPath: '/story'
       preLoaderRoute: typeof StoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/try': {
@@ -623,9 +663,11 @@ const rootRouteChildren: RootRouteChildren = {
   FaqRoute: FaqRoute,
   MirrorRoute: MirrorRoute,
   PricingRoute: PricingRoute,
+  PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   ReferRoute: ReferRoute,
   StoryRoute: StoryRoute,
+  TermsRoute: TermsRoute,
   TryRoute: TryRoute,
   ApiBadgesRoute: ApiBadgesRoute,
   ApiBrainRoute: ApiBrainRoute,

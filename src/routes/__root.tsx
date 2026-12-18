@@ -140,15 +140,25 @@ function RootComponent() {
 
   useEffect(() => {
     try {
-      const storageKey = "vouch_visit_logged_v1";
-      if (window.sessionStorage.getItem(storageKey)) return;
-      const visitorId =
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const visitorStorageKey = "vouch_visitor_id_v1";
+      const sessionLogKey = "vouch_visit_logged_v2";
+      let visitorId = window.localStorage.getItem(visitorStorageKey);
+      if (!visitorId) {
+        visitorId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage.setItem(visitorStorageKey, visitorId);
+      }
+
       const params = new URLSearchParams(window.location.search);
-      const source = params.get("ref") ?? params.get("utm_source") ?? "";
-      window.sessionStorage.setItem(storageKey, visitorId);
+      const source = (params.get("ref") ?? params.get("utm_source") ?? "").trim();
+      const logToken = source ? `src:${source}` : "direct";
+      const prevLogged = window.sessionStorage.getItem(sessionLogKey);
+      // Skip duplicate reloads in the same tab, unless the user arrived with a new ?ref= / ?utm_source= tag
+      if (prevLogged === logToken || (prevLogged && !source)) return;
+
+      window.sessionStorage.setItem(sessionLogKey, logToken);
       void fetch(API.visit, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -158,7 +168,7 @@ function RootComponent() {
         // Never disrupt user browsing if visit telemetry fails
       });
     } catch {
-      // Ignore restricted sessionStorage environments
+      // Ignore restricted storage environments
     }
   }, []);
 

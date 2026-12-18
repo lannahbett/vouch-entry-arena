@@ -3,7 +3,9 @@ import { computeStandardWebhookSignature } from "@/lib/linq";
 import { getPersistenceMode, isTestRuntime, writePersistentJson } from "@/lib/persistent-store";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
 import {
+  approvePendingReferrer,
   createReferralRequest,
+  getPendingVerificationCodeForTests,
   getStalePendingReferrals,
   getVerifiedConnectorCompanies,
   getVerifiedReferrerByPhone,
@@ -288,16 +290,21 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
       ok: boolean;
       referrerId: string;
       verificationToken: string;
-      verificationCode: string;
+      verificationCode?: string;
       zeroRetentionEmail: boolean;
     };
     expect(regBody.zeroRetentionEmail).toBe(true);
-    // Decoded verificationToken payload must not contain the raw corporate email
+    expect(regBody.verificationCode).toBeUndefined();
+    const otpCode = getPendingVerificationCodeForTests(regBody.referrerId);
+    expect(otpCode).toMatch(/^\d{6}$/);
+    // Decoded verificationToken payload must not contain raw corporate email OR plaintext OTP
     const payloadB64 = regBody.verificationToken.split(".")[0] ?? "";
     const decodedToken = atob(payloadB64.replace(/-/g, "+").replace(/_/g, "/"));
     expect(decodedToken).not.toContain("lannara.secret@eaton.com");
+    expect(decodedToken).not.toContain(otpCode ?? "");
     expect(decodedToken).toContain("eaton.com");
     expect(decodedToken).toContain("eh_");
+    expect(decodedToken).toContain("vc_");
 
     const verifyRes = await handleReferrerVerifyPost(
       new Request("http://localhost/api/referrers/verify", {
@@ -305,7 +312,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           referrerId: regBody.referrerId,
-          code: regBody.verificationCode,
+          code: otpCode,
           verificationToken: regBody.verificationToken,
         }),
       }),
@@ -341,7 +348,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     );
     expect(badRes.status).toBe(400);
 
-    // Valid LinkedIn profile URL verifies immediately with no work email
+    // Valid LinkedIn profile URL queues as pending_review (never instant verified until reviewed!)
     const okRes = await handleReferrersPost(
       new Request("http://localhost/api/referrers", {
         method: "POST",
@@ -359,23 +366,32 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
     );
     expect(okRes.status).toBe(201);
     const body = (await okRes.json()) as {
+      referrerId: string;
       verified: boolean;
+      status: string;
       verificationMethod: string;
       linkedinUrl: string;
     };
-    expect(body.verified).toBe(true);
+    expect(body.verified).toBe(false);
+    expect(body.status).toBe("pending_review");
     expect(body.verificationMethod).toBe("linkedin");
     expect(body.linkedinUrl).toBe("https://www.linkedin.com/in/tariq-bt");
 
-    // Appears in GET /api/companies as live connector with "LinkedIn verified"
+    // Not on /api/companies until reviewed & approved!
+    const beforeApprove = (await (await handleCompaniesGet()).json()) as { source: string };
+    expect(beforeApprove.source).toBe("sample");
+
+    // Once approved, appears in GET /api/companies with real BT industry & city (not job title or domain!)
+    approvePendingReferrer(body.referrerId, BASE_NOW_MS + 1000);
     const coBody = (await (await handleCompaniesGet()).json()) as {
       source: string;
-      companies: { name: string; city: string; verifiedReferrers: number }[];
+      companies: { name: string; industry: string; city: string; verifiedReferrers: number }[];
     };
     expect(coBody.source).toBe("live");
     expect(coBody.companies[0]).toMatchObject({
       name: "BT",
-      city: "LinkedIn verified",
+      industry: "Telecommunications",
+      city: "United Kingdom · Global",
       verifiedReferrers: 1,
     });
 
@@ -408,6 +424,7 @@ describe("Vouch v0.4: Role Detection, Dual Identity, Feedback Capture, and 48h F
       BASE_NOW_MS,
     );
     if (!reg.ok) throw new Error("register failed");
+    approvePendingReferrer(reg.referrer.id, BASE_NOW_MS + 100);
     expect(getVerifiedReferrerByPhone("+36301119999")).toBeDefined();
 
     // DELETE wipes referrer registration permanently

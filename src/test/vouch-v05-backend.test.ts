@@ -8,6 +8,7 @@ import {
   resetEngineStateForTests,
 } from "@/lib/vouch-engine";
 import {
+  approvePendingReferrer,
   createReferralRequest,
   getProEntitlement,
   registerReferrer,
@@ -151,6 +152,7 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
       BASE_NOW_MS,
     );
     if (!ref.ok) throw new Error("referrer setup failed");
+    approvePendingReferrer(ref.referrer.id, BASE_NOW_MS + 100);
 
     // Save extra school (TU Berlin) + skills via POST /api/profile
     const saveRes = await handleProfilePost(
@@ -167,9 +169,13 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
       }),
     );
     expect(saveRes.status).toBe(200);
+    const saveBody = (await saveRes.json()) as { profileToken: string };
+    expect(saveBody.profileToken).toBeTruthy();
 
     const getRes = await handleProfileGet(
-      new Request("http://localhost/api/profile?phone=%2B923009998877"),
+      new Request(
+        `http://localhost/api/profile?phone=%2B923009998877&token=${encodeURIComponent(saveBody.profileToken)}`,
+      ),
     );
     const getBody = (await getRes.json()) as { found: boolean; profile: { skills: string[] } };
     expect(getBody.found).toBe(true);
@@ -198,9 +204,12 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     expect(matchRes.stage).toBe("awaiting_ask");
     expect(matchRes.replies[1]).toContain("TU Berlin");
 
-    // DELETE via API wipes profile cleanly
+    // DELETE via API requires valid profileToken and wipes profile cleanly
     const delRes = await handleProfileDelete(
-      new Request("http://localhost/api/profile?phone=%2B923009998877", { method: "DELETE" }),
+      new Request(
+        `http://localhost/api/profile?phone=%2B923009998877&token=${encodeURIComponent(saveBody.profileToken)}`,
+        { method: "DELETE" },
+      ),
     );
     expect(delRes.status).toBe(200);
     const afterDel = (await (
@@ -604,6 +613,7 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
       BASE_NOW_MS,
     );
     if (!eatonRef.ok) throw new Error("setup failed");
+    approvePendingReferrer(eatonRef.referrer.id, BASE_NOW_MS + 100);
 
     const mockLinkedInFetch: typeof fetch = async (input) => {
       const url =
@@ -998,6 +1008,7 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     const partialBody = (await partialSaveRes.json()) as {
       ok: boolean;
       saved: boolean;
+      profileToken: string;
       cvExtracted: boolean;
       cvWarning?: string;
       skillsCount: number;
@@ -1012,9 +1023,13 @@ describe("Vouch v0.5 Smarter Fit backend: AI fit reports, /api/profile, PRO + St
     expect(partialBody.employersCount).toBe(1);
     expect(partialBody.skillsCount).toBe(2);
 
-    // Confirm the saved manual details actually persisted in store
+    // Confirm the saved manual details actually persisted in store (via authenticated profileToken)
     const checkSaved = (await (
-      await handleProfileGet(new Request("http://localhost/api/profile?phone=%2B36309991122"))
+      await handleProfileGet(
+        new Request(
+          `http://localhost/api/profile?phone=%2B36309991122&token=${encodeURIComponent(partialBody.profileToken)}`,
+        ),
+      )
     ).json()) as {
       found: boolean;
       profile: { schools: string[]; employers: string[]; skills: string[] };

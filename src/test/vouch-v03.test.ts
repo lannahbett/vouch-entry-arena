@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { computeStandardWebhookSignature } from "@/lib/linq";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
+import { getPendingVerificationCodeForTests } from "@/lib/vouch-store";
 import { handleCompaniesGet } from "@/routes/api/companies";
 import { handleMetricsGet } from "@/routes/api/metrics";
 import { handleReferralHandoffGet } from "@/routes/api/referrals/handoff";
@@ -91,10 +92,13 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
       ok: boolean;
       referrerId: string;
       companyDomain: string;
-      verificationCode: string;
+      verificationCode?: string;
     };
     expect(regBody.companyDomain).toBe("wise.com");
-    expect(regBody.verificationCode).toMatch(/^\d{6}$/);
+    // Security guarantee: verificationCode is NEVER leaked in HTTP responses!
+    expect(regBody.verificationCode).toBeUndefined();
+    const pendingCode = getPendingVerificationCodeForTests(regBody.referrerId);
+    expect(pendingCode).toMatch(/^\d{6}$/);
 
     // Before verification, companies stays sample
     const beforeCo = (await (await handleCompaniesGet()).json()) as { source: string };
@@ -118,7 +122,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           referrerId: regBody.referrerId,
-          code: regBody.verificationCode,
+          code: pendingCode,
         }),
       }),
       BASE_NOW_MS + 2000,
@@ -199,8 +203,16 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
     const reg2 = (await reg2Res.json()) as {
       referrerId: string;
       verificationToken: string;
-      verificationCode: string;
+      verificationCode?: string;
     };
+    expect(reg2.verificationCode).toBeUndefined();
+    const reg2Code = getPendingVerificationCodeForTests(reg2.referrerId);
+    expect(reg2Code).toMatch(/^\d{6}$/);
+    // Decoded verificationToken must NOT contain plaintext OTP!
+    const tokPayloadB64 = reg2.verificationToken.split(".")[0] ?? "";
+    const tokDecoded = atob(tokPayloadB64.replace(/-/g, "+").replace(/_/g, "/"));
+    expect(tokDecoded).not.toContain(reg2Code ?? "");
+    expect(tokDecoded).toContain("vc_");
 
     // Wipe all in-memory Maps to simulate Cloudflare routing /verify to a brand-new cold Worker isolate
     resetEngineStateForTests();
@@ -211,7 +223,7 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           referrerId: reg2.referrerId,
-          code: reg2.verificationCode,
+          code: reg2Code,
           verificationToken: reg2.verificationToken,
         }),
       }),
@@ -242,12 +254,13 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
       }),
       { nowMs: BASE_NOW_MS },
     );
-    const reg = (await regRes.json()) as { referrerId: string; verificationCode: string };
+    const reg = (await regRes.json()) as { referrerId: string };
+    const code = getPendingVerificationCodeForTests(reg.referrerId);
     await handleReferrerVerifyPost(
       new Request("http://localhost/api/referrers/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ referrerId: reg.referrerId, code: reg.verificationCode }),
+        body: JSON.stringify({ referrerId: reg.referrerId, code }),
       }),
       BASE_NOW_MS + 1000,
     );
@@ -417,12 +430,13 @@ describe("Vouch v0.3 Both Sides: referrer verification, real two-sided routing, 
       }),
       { nowMs: BASE_NOW_MS },
     );
-    const reg = (await regRes.json()) as { referrerId: string; verificationCode: string };
+    const reg = (await regRes.json()) as { referrerId: string };
+    const code = getPendingVerificationCodeForTests(reg.referrerId);
     await handleReferrerVerifyPost(
       new Request("http://localhost/api/referrers/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ referrerId: reg.referrerId, code: reg.verificationCode }),
+        body: JSON.stringify({ referrerId: reg.referrerId, code }),
       }),
       BASE_NOW_MS + 1000,
     );

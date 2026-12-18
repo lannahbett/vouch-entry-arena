@@ -13,9 +13,13 @@ import { handleBrainPost } from "@/routes/api/brain";
 import { handleFeedbackPost } from "@/routes/api/feedback";
 import { handleFitCardActionPost, handleFitCardGet } from "@/routes/api/fit-cards/$id";
 import { handleFitCardsPost } from "@/routes/api/fit-cards";
-import { handleProfileGet, handleProfilePost } from "@/routes/api/profile";
+import { handleProfileDelete, handleProfileGet, handleProfilePost } from "@/routes/api/profile";
+import { handleMetricsGet } from "@/routes/api/metrics";
 import { handleReferrersPost } from "@/routes/api/referrers";
 import { handleReferrerVerifyPost } from "@/routes/api/referrers/verify";
+import { handleTurnsGet } from "@/routes/api/turns";
+import { handleVisitPost } from "@/routes/api/visit";
+import { withSecurityHeaders } from "@/server";
 
 describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shareable Anonymized Fit Cards", () => {
   beforeEach(() => {
@@ -49,7 +53,7 @@ describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shar
     expect(hrBody.redirectTo).toBe("/employers");
     expect(hrBody.message).toContain("Talent Sourcing");
 
-    // Regular non-HR employees still register normally
+    // Regular non-HR LinkedIn employee queues as pending_review (not instant verified!)
     const empRes = await handleReferrersPost(
       new Request("http://localhost/api/referrers", {
         method: "POST",
@@ -65,9 +69,15 @@ describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shar
       }),
     );
     expect(empRes.status).toBe(201);
-    const empBody = (await empRes.json()) as { ok: boolean; verified: boolean; company: string };
+    const empBody = (await empRes.json()) as {
+      ok: boolean;
+      verified: boolean;
+      status: string;
+      company: string;
+    };
     expect(empBody.ok).toBe(true);
-    expect(empBody.verified).toBe(true);
+    expect(empBody.verified).toBe(false);
+    expect(empBody.status).toBe("pending_review");
     expect(empBody.company).toBe("Roche");
   });
 
@@ -260,6 +270,23 @@ describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shar
     expect(unauthText).not.toContain("Confidential CV bullet");
     expect(unauthText).not.toContain("Private Seeker Name");
     expect(unauthText).not.toContain("private-resume.pdf");
+    expect(unauthText).not.toContain("TypeScript");
+    expect(unauthText).not.toContain("BME");
+
+    // Unauthenticated POST overwrite and DELETE are rejected with 401
+    const unauthOverwrite = await handleProfilePost(
+      new Request("http://localhost/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: "+36307778899", skills: "Hacked" }),
+      }),
+    );
+    expect(unauthOverwrite.status).toBe(401);
+
+    const unauthDelete = await handleProfileDelete(
+      new Request("http://localhost/api/profile?phone=%2B36307778899", { method: "DELETE" }),
+    );
+    expect(unauthDelete.status).toBe(401);
 
     const authGet = await handleProfileGet(
       new Request(
@@ -360,5 +387,174 @@ describe("Vouch v0.6: Compliance-First Talent Sourcing, Referrer Guard, and Shar
     });
     expect(fetchedInternal).toBe(false);
     expect(ssrfResult.blocked).toBe(true);
+  });
+
+  it("v0.6.2 QA pass: stops Fit Card spam on STOP/REPORT/errors, redacts onboarding names on /api/turns, fixes Personio company & 404 fake links, accepts bare skills, excludes web sims from seekersOnboarded, tracks returning ?ref= visits, and injects CSP headers", async () => {
+    // 1. Fit Card is attached ONCE on job check, and NEVER appended to STOP, REPORT, or invalid replies
+    const sid = "v062-no-spam";
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sid, message: "START" }),
+      }),
+    );
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sid, message: "Sara Malik, LUMS, Careem" }),
+      }),
+    );
+
+    // Verify onboarding name "Sara Malik" is redacted immediately in /api/turns
+    const turnsText = await (await handleTurnsGet()).text();
+    expect(turnsText).not.toContain("Sara Malik");
+    expect(turnsText).not.toContain("Malik");
+
+    // Verify web simulation chat did NOT inflate real seekersOnboarded!
+    const metricsBefore = (await (await handleMetricsGet()).json()) as {
+      metrics: { seekersOnboarded: number };
+    };
+    expect(metricsBefore.metrics.seekersOnboarded).toBe(0);
+
+    // Check job at Roche (0 insiders yet) -> gets Fit Card link once
+    const rocheRes = (await (
+      await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid, message: "Data Analyst at Roche" }),
+        }),
+      )
+    ).json()) as { fitCardUrl?: string; replies: string[] };
+    expect(rocheRes.fitCardUrl).toContain("/card/");
+
+    // Invalid message -> NO Fit Card link attached!
+    const badMsg = (await (
+      await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid, message: "hello??" }),
+        }),
+      )
+    ).json()) as { fitCardUrl?: string; replies: string[] };
+    expect(badMsg.fitCardUrl).toBeUndefined();
+    expect(badMsg.replies.join(" ")).not.toContain("/card/");
+
+    // Bare comma-separated skills without "SKILLS:" works seamlessly!
+    const bareSkills = (await (
+      await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid, message: "Python, SQL, Tableau, Data Analysis" }),
+        }),
+      )
+    ).json()) as { replies: string[]; fitReport?: { score: number | null } };
+    expect(bareSkills.replies[0]).toContain("Saved your skills");
+    expect(bareSkills.fitReport?.score).not.toBeNull();
+
+    // REPORT and STOP -> NEVER attach Fit Card links!
+    const reportRes = (await (
+      await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid, message: "REPORT" }),
+        }),
+      )
+    ).json()) as { fitCardUrl?: string; replies: string[] };
+    expect(reportRes.fitCardUrl).toBeUndefined();
+    expect(reportRes.replies.join(" ")).not.toContain("/card/");
+
+    const stopRes = (await (
+      await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: sid, message: "STOP" }),
+        }),
+      )
+    ).json()) as { fitCardUrl?: string; replies: string[] };
+    expect(stopRes.fitCardUrl).toBeUndefined();
+    expect(stopRes.replies.join(" ")).not.toContain("/card/");
+
+    // 2. Personio link with "<title>Frontend Engineer - Munich</title>" keeps subdomain company "Celonis", NOT "Munich"!
+    const mockPersonioFetch: typeof fetch = async () =>
+      new Response("<html><head><title>Frontend Engineer - Munich</title></head></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      });
+    const personioMeta = await resolveJobMetadataFromUrl(
+      "https://celonis.jobs.personio.de/job/987654",
+      { fetchImpl: mockPersonioFetch },
+    );
+    expect(personioMeta.company).toBe("Celonis");
+    expect(personioMeta.title).toBe("Frontend Engineer");
+
+    // 3. Unreachable 404 fake job link does NOT invent "Product Designer at Acme" — enters awaiting_paste!
+    const mock404Fetch: typeof fetch = async () => new Response("Not Found", { status: 404 });
+    const sid404 = "v062-404";
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sid404, message: "START" }),
+      }),
+    );
+    await handleBrainPost(
+      new Request("http://localhost/api/brain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: sid404, message: "Ali, LUMS, Careem" }),
+      }),
+    );
+    const fakeLinkRes = (await (
+      await handleBrainPost(
+        new Request("http://localhost/api/brain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: sid404,
+            message: "https://careers.acme.com/jobs/nonexistent-999",
+          }),
+        }),
+        { fetchImpl: mock404Fetch },
+      )
+    ).json()) as { stage: string; replies: string[] };
+    expect(fakeLinkRes.stage).toBe("awaiting_paste");
+    expect(fakeLinkRes.replies[0]).not.toContain("Product Designer at Acme");
+
+    // 4. Returning visitor with ?ref=linkedin increments totalVisits without inflating uniqueVisitors and records source!
+    const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
+    await handleVisitPost(
+      new Request("http://localhost/api/visit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "user-agent": ua, "cf-ipcountry": "DE" },
+        body: JSON.stringify({ visitorId: "stable-ls-visitor-1" }),
+      }),
+    );
+    const returnVisit = (await (
+      await handleVisitPost(
+        new Request("http://localhost/api/visit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "user-agent": ua, "cf-ipcountry": "DE" },
+          body: JSON.stringify({ visitorId: "stable-ls-visitor-1", source: "linkedin" }),
+        }),
+      )
+    ).json()) as {
+      visitors: { uniqueVisitors: number; totalVisits: number; sources: Record<string, number> };
+    };
+    expect(returnVisit.visitors.uniqueVisitors).toBe(1);
+    expect(returnVisit.visitors.totalVisits).toBe(2);
+    expect(returnVisit.visitors.sources["linkedin"]).toBe(1);
+
+    // 5. Server entry injects CSP, X-Frame-Options, and X-Content-Type-Options on every response
+    const secured = withSecurityHeaders(new Response("ok", { status: 200 }));
+    expect(secured.headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(secured.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(secured.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
   });
 });

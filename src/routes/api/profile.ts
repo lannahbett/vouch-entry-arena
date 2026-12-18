@@ -46,7 +46,51 @@ async function hasValidProfileToken(
   return payload.key === normalizeProfileKeyForToken(key);
 }
 
+function extractProfileToken(request: Request, body?: Record<string, unknown>): string | null {
+  const url = new URL(request.url);
+  const fromQuery = url.searchParams.get("token")?.trim();
+  if (fromQuery) return fromQuery;
+  const fromHeader = request.headers
+    .get("authorization")
+    ?.replace(/^Bearer\s+/i, "")
+    .trim();
+  if (fromHeader) return fromHeader;
+  if (body && typeof body["profileToken"] === "string" && body["profileToken"].trim()) {
+    return body["profileToken"].trim();
+  }
+  if (body && typeof body["token"] === "string" && body["token"].trim()) {
+    return body["token"].trim();
+  }
+  return null;
+}
+
+async function enforceProfileRateLimit(request: Request): Promise<Response | null> {
+  const clientKey = await getClientRateKey(request);
+  const rl = await checkRateLimit({
+    namespace: "profile-api",
+    key: clientKey,
+    limit: 10,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return Response.json(
+      { ok: false, error: "Too many profile requests. Please wait a minute and try again." },
+      {
+        status: 429,
+        headers: {
+          "cache-control": "no-store",
+          "retry-after": String(rl.retryAfterSeconds),
+        },
+      },
+    );
+  }
+  return null;
+}
+
 export async function handleProfileGet(request: Request): Promise<Response> {
+  const limited = await enforceProfileRateLimit(request);
+  if (limited) return limited;
+
   const url = new URL(request.url);
   const key = (url.searchParams.get("phone") ?? url.searchParams.get("key") ?? "").trim();
   if (!key) {
@@ -58,35 +102,39 @@ export async function handleProfileGet(request: Request): Promise<Response> {
 
   await hydrateVouchStore();
   const profile = getSeekerProfile(key);
-  const pro = getProEntitlement(key);
 
   if (!profile) {
     return Response.json(
-      { ok: true, found: false, pro },
+      { ok: true, found: false },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
   }
 
-  const token =
-    url.searchParams.get("token") ??
-    request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
-    null;
+  const token = extractProfileToken(request);
   const authenticated = await hasValidProfileToken(token, key);
 
-  // Privacy/IDOR protection: never expose free-text CV summary, name, or filename without a signed token
+  // Strict IDOR defense: without a valid signed profileToken, return ONLY { ok: true, found: true }
+  if (!authenticated) {
+    return Response.json(
+      { ok: true, found: true, authenticated: false },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const pro = getProEntitlement(key);
   return Response.json(
     {
       ok: true,
       found: true,
-      authenticated,
+      authenticated: true,
       profile: {
         schools: profile.schools,
         employers: profile.employers,
         skills: profile.skills,
         hasCvSummary: Boolean(profile.cvSummary),
-        ...(authenticated && profile.name ? { name: profile.name } : {}),
-        ...(authenticated && profile.cvSummary ? { cvSummary: profile.cvSummary } : {}),
-        ...(authenticated && profile.cvFileName ? { cvFileName: profile.cvFileName } : {}),
+        ...(profile.name ? { name: profile.name } : {}),
+        ...(profile.cvSummary ? { cvSummary: profile.cvSummary } : {}),
+        ...(profile.cvFileName ? { cvFileName: profile.cvFileName } : {}),
         updatedAt: new Date(profile.updatedAt).toISOString(),
       },
       pro,
@@ -99,6 +147,8 @@ export async function handleProfilePost(
   request: Request,
   deps?: { apiKey?: string; fetchImpl?: typeof fetch },
 ): Promise<Response> {
+  const limited = await enforceProfileRateLimit(request);
+  if (limited) return limited;
   let body: unknown;
   try {
     body = await request.json();
@@ -132,6 +182,24 @@ export async function handleProfilePost(
       },
       { status: 400, headers: { "cache-control": "no-store" } },
     );
+  }
+
+  // Strict IDOR defense on update: if a profile already exists for this phone, require valid profileToken!
+  await hydrateVouchStore();
+  const existingProfile = getSeekerProfile(key);
+  if (existingProfile) {
+    const providedToken = extractProfileToken(request, raw);
+    const valid = await hasValidProfileToken(providedToken, key);
+    if (!valid) {
+      return Response.json(
+        {
+          ok: false,
+          error:
+            "A valid profileToken is required to update an existing profile. Text DELETE from your phone to reset, or use your saved browser session.",
+        },
+        { status: 401, headers: { "cache-control": "no-store" } },
+      );
+    }
   }
 
   // If a real PDF/text CV was uploaded, extract skills, schools, employers & summary (never storing raw PDF bytes!)
@@ -302,22 +370,43 @@ export async function handleProfilePost(
 }
 
 export async function handleProfileDelete(request: Request): Promise<Response> {
+  const limited = await enforceProfileRateLimit(request);
+  if (limited) return limited;
+
   const url = new URL(request.url);
   let key = (url.searchParams.get("phone") ?? url.searchParams.get("key") ?? "").trim();
-  if (!key) {
-    try {
-      const body = (await request.json()) as Record<string, unknown>;
-      if (typeof body["phone"] === "string") key = body["phone"].trim();
-      else if (typeof body["key"] === "string") key = body["key"].trim();
-    } catch {
-      // No JSON body
+  let bodyRecord: Record<string, unknown> | undefined;
+  try {
+    const parsed = (await request.json()) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object") {
+      bodyRecord = parsed;
+      if (!key) {
+        if (typeof parsed["phone"] === "string") key = parsed["phone"].trim();
+        else if (typeof parsed["key"] === "string") key = parsed["key"].trim();
+      }
     }
+  } catch {
+    // No JSON body
   }
 
   if (!key) {
     return Response.json(
       { ok: false, error: "A phone number or profile key is required to delete your profile." },
       { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  // Strict IDOR defense on delete: require valid signed profileToken matching this phone
+  const token = extractProfileToken(request, bodyRecord);
+  const valid = await hasValidProfileToken(token, key);
+  if (!valid) {
+    return Response.json(
+      {
+        ok: false,
+        error:
+          "A valid profileToken is required to delete this profile. You can also text DELETE directly from your phone.",
+      },
+      { status: 401, headers: { "cache-control": "no-store" } },
     );
   }
 

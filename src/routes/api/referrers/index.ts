@@ -181,14 +181,14 @@ export async function handleReferrersPost(
     );
   }
 
-  // LinkedIn sign-up: zero work email required, immediately active as LinkedIn-verified
+  // LinkedIn sign-up: queued as pending_review (never instant verified until reviewed!)
   if (result.referrer.verificationMethod === "linkedin") {
     await persistVouchStore();
     return Response.json(
       {
         ok: true,
-        verified: true,
-        status: "verified",
+        verified: false,
+        status: "pending_review",
         verificationMethod: "linkedin",
         referrerId: result.referrer.id,
         company: result.referrer.company,
@@ -197,13 +197,15 @@ export async function handleReferrersPost(
         monthlyLimit: result.referrer.monthlyLimit,
         emailSent: false,
         zeroRetentionEmail: true,
+        message:
+          "Thanks! Your LinkedIn insider profile is pending quick review. You won't appear on /companies or receive candidate handoffs until approved.",
       },
       { status: 201, headers: { "cache-control": "no-store" } },
     );
   }
 
   // Work-email sign-up: persist zero-retention snapshot (emailHash only, never raw email)
-  // + issue stateless HMAC-signed verificationToken (also without raw email)
+  // + issue stateless HMAC-signed verificationToken (with OTP hashed, never plaintext!)
   await persistVouchStore();
   const verificationToken = await createReferrerVerificationToken(
     result.referrer,
@@ -226,6 +228,7 @@ export async function handleReferrersPost(
     ...(deps?.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   });
 
+  // Security guarantee: NEVER return verificationCode in HTTP responses — even when emailSent is false!
   return Response.json(
     {
       ok: true,
@@ -239,8 +242,6 @@ export async function handleReferrersPost(
       status: "pending_verification",
       emailSent: emailResult.sent,
       ...(emailResult.provider ? { emailProvider: emailResult.provider } : {}),
-      // Only show the one-time code in-page when no email provider is configured yet
-      ...(!emailResult.sent ? { verificationCode: result.referrer.verifyCode } : {}),
     },
     { status: 201, headers: { "cache-control": "no-store" } },
   );

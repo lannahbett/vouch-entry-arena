@@ -12,7 +12,7 @@
 import { readPersistentJson, writePersistentJson } from "./persistent-store";
 import { getServerEnv } from "./server-env";
 import { signJsonToken, verifyJsonToken } from "./signed-token";
-import { isWorkEmail, type ConnectorCompany } from "./vouch-data";
+import { findRealCompany, isWorkEmail, type ConnectorCompany } from "./vouch-data";
 
 export type VerificationMethod = "work_email" | "linkedin";
 
@@ -37,6 +37,8 @@ export type ReferrerRecord = {
   verified: boolean;
   optedOut: boolean;
   verifyCode: string;
+  /** One-way SHA-256 hash of referrerId + 6-digit code (never stored in plaintext in tokens). */
+  verifyCodeHash?: string;
   verifyExpiresAt: number;
   createdAt: number;
   verifiedAt?: number;
@@ -375,12 +377,13 @@ export function registerReferrer(
       phone,
       monthlyLimit,
       requestsThisMonth: existing?.requestsThisMonth ?? 0,
-      verified: true,
+      // LinkedIn sign-ups require review before going live on /companies or receiving referral handoffs
+      verified: existing?.verified ?? false,
       optedOut: false,
       verifyCode: "",
       verifyExpiresAt: nowMs,
       createdAt: existing?.createdAt ?? nowMs,
-      verifiedAt: existing?.verifiedAt ?? nowMs,
+      ...(existing?.verifiedAt ? { verifiedAt: existing.verifiedAt } : {}),
     };
     if (input.role && input.role.trim().length > 0) {
       record.role = input.role.trim();
@@ -473,7 +476,32 @@ export function verifyReferrerWorkEmail(
   // Zero-retention privacy guarantee: permanently scrub plaintext work email & OTP once verified
   delete ref.email;
   ref.verifyCode = "";
+  delete ref.verifyCodeHash;
   return { ok: true, referrer: ref };
+}
+
+/**
+ * Approves a pending_review LinkedIn referrer after manual review (never auto-approved on signup).
+ */
+export function approvePendingReferrer(
+  referrerId: string,
+  nowMs: number = Date.now(),
+): ReferrerRecord | null {
+  const ref = referrers.get(referrerId.trim());
+  if (!ref) return null;
+  ref.verified = true;
+  ref.verifiedAt = nowMs;
+  ref.verifyCode = "";
+  delete ref.verifyCodeHash;
+  delete ref.email;
+  return ref;
+}
+
+/**
+ * Test-only helper to read the pending 6-digit OTP in Vitest without ever exposing it in HTTP responses.
+ */
+export function getPendingVerificationCodeForTests(referrerId: string): string | undefined {
+  return referrers.get(referrerId.trim())?.verifyCode || undefined;
 }
 
 /**
@@ -812,12 +840,13 @@ export function getVerifiedConnectorCompanies(): (ConnectorCompany & {
 
   const list: (ConnectorCompany & { companyDomain: string; verified: true })[] = [];
   for (const entry of byCompany.values()) {
+    const known = findRealCompany(entry.name);
     const isLinkedInOnly = entry.companyDomain.startsWith("linkedin:");
     list.push({
-      name: entry.name,
+      name: known?.name ?? entry.name,
       companyDomain: entry.companyDomain,
-      industry: Array.from(entry.roles).slice(0, 2).join(" · ") || "Verified employer",
-      city: isLinkedInOnly ? "LinkedIn verified" : entry.companyDomain,
+      industry: known?.industry ?? "Verified employer",
+      city: known?.city ?? (isLinkedInOnly ? "LinkedIn verified" : "Verified company"),
       verifiedReferrers: entry.count,
       sharedSchools: Array.from(entry.schools).slice(0, 6),
       status: "active",
@@ -1035,7 +1064,16 @@ export function recordSiteVisit(params: {
   }
 
   const alreadyCounted = visitorKeySet.has(key);
+  totalSiteVisits += 1;
+
+  const explicitSource = normalizeVisitSource(params.source);
+
   if (alreadyCounted) {
+    // Still attribute returning visits that arrive via an explicit ?ref= / ?utm_source= link
+    if (explicitSource && explicitSource !== "direct") {
+      visitorSourceCounts.set(explicitSource, (visitorSourceCounts.get(explicitSource) ?? 0) + 1);
+      return { counted: true, analytics: getVisitorAnalytics() };
+    }
     return { counted: false, analytics: getVisitorAnalytics() };
   }
 
@@ -1044,14 +1082,13 @@ export function recordSiteVisit(params: {
     if (oldest) visitorKeySet.delete(oldest);
   }
   visitorKeySet.add(key);
-  totalSiteVisits += 1;
 
   const country = normalizeCountryCode(params.countryCode);
   if (country) {
     visitorCountryCounts.set(country, (visitorCountryCounts.get(country) ?? 0) + 1);
   }
 
-  const source = normalizeVisitSource(params.source) ?? "direct";
+  const source = explicitSource ?? "direct";
   visitorSourceCounts.set(source, (visitorSourceCounts.get(source) ?? 0) + 1);
 
   return { counted: true, analytics: getVisitorAnalytics() };
@@ -1395,8 +1432,14 @@ const LEAKED_TEST_FEEDBACK_MESSAGES = new Set([
   "Great UX on mobile +36305550199",
 ]);
 
+const LEAKED_TEST_REFERRER_IDS = new Set(["a78d72ff-94ed-4c0b-af12-3e84f7b7e5ea"]);
+
 function isLeakedTestReferrer(r: ReferrerRecord): boolean {
+  if (LEAKED_TEST_REFERRER_IDS.has(r.id)) return true;
   if (LEAKED_TEST_REFERRER_PHONES.has(r.phone)) return true;
+  if (r.company.trim().toLowerCase() === "example" && r.verificationMethod === "linkedin") {
+    return true;
+  }
   if (r.companyDomain === "wise.com" && r.name === "Anna") return true;
   if (r.companyDomain === "prezi.com" && r.name === "Peter") return true;
   if (
@@ -1641,30 +1684,60 @@ export async function persistVouchStore(): Promise<boolean> {
   return writePersistentJson(STORE_SNAPSHOT_KEY, snap);
 }
 
+export async function hashVerificationCode(referrerId: string, code: string): Promise<string> {
+  const salt =
+    getServerEnv("VOUCH_SIGNING_SECRET") ||
+    getServerEnv("LINQ_WEBHOOK_SECRET") ||
+    "vouch-otp-hash-salt-v1";
+  const payload = `${salt}:${referrerId.trim()}:${code.trim()}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `vc_${hex.slice(0, 32)}`;
+}
+
+function constantTimeStringEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 type SignedPendingReferrerPayload = {
-  kind: "referrer_verify_v1";
+  kind: "referrer_verify_v2";
   referrer: ReferrerRecord;
 };
 
 /**
  * Creates an HMAC-SHA256 signed token carrying the pending referrer registration
- * (with raw work email stripped for zero-retention privacy).
+ * with BOTH raw work email AND plaintext 6-digit OTP stripped (stores only SHA-256 hash of OTP!).
  * Survives Cloudflare Worker isolate switches so verification NEVER fails with "not found".
  */
 export async function createReferrerVerificationToken(
   referrer: ReferrerRecord,
   secretOverride?: string,
 ): Promise<string> {
+  const safeRef = stripEmailForStorage(referrer);
+  const codeHash = safeRef.verifyCode
+    ? await hashVerificationCode(safeRef.id, safeRef.verifyCode)
+    : safeRef.verifyCodeHash;
+  safeRef.verifyCode = "";
+  if (codeHash) {
+    safeRef.verifyCodeHash = codeHash;
+  }
   const payload: SignedPendingReferrerPayload = {
-    kind: "referrer_verify_v1",
-    referrer: stripEmailForStorage(referrer),
+    kind: "referrer_verify_v2",
+    referrer: safeRef,
   };
   return signJsonToken(payload, secretOverride);
 }
 
 /**
  * Verifies a referrer's 6-digit work-email code using EITHER the in-memory/hydrated store
- * OR the stateless HMAC-signed `verificationToken` (works across cold Cloudflare Worker isolates!).
+ * OR the stateless HMAC-signed `verificationToken` (comparing hashed OTP — never plaintext in token!).
  */
 export async function verifyReferrerCodeStateless(params: {
   referrerId: string;
@@ -1676,25 +1749,56 @@ export async function verifyReferrerCodeStateless(params: {
   const now = params.nowMs ?? Date.now();
   await hydrateVouchStore();
 
+  const cleanId = params.referrerId.trim();
   // If the referrer isn't in this Worker isolate's Map, restore them safely from the HMAC-signed token
-  if (!referrers.has(params.referrerId.trim()) && params.verificationToken) {
+  if (!referrers.has(cleanId) && params.verificationToken) {
     const decoded = await verifyJsonToken<SignedPendingReferrerPayload>(
       params.verificationToken,
       params.signingSecret,
     );
     if (
       decoded &&
-      decoded.kind === "referrer_verify_v1" &&
+      decoded.kind === "referrer_verify_v2" &&
       decoded.referrer &&
-      decoded.referrer.id === params.referrerId.trim()
+      decoded.referrer.id === cleanId
     ) {
       referrers.set(decoded.referrer.id, decoded.referrer);
     }
   }
 
-  const verified = verifyReferrerWorkEmail(params.referrerId, params.code, now);
-  if (verified.ok) {
-    await persistVouchStore();
+  const ref = referrers.get(cleanId);
+  if (!ref) {
+    return { ok: false, error: "Referrer registration not found." };
   }
-  return verified;
+  if (ref.verified) {
+    delete ref.email;
+    return { ok: true, referrer: ref };
+  }
+  if (now > ref.verifyExpiresAt) {
+    return {
+      ok: false,
+      error: "Verification code expired. Please submit the form again for a fresh code.",
+    };
+  }
+
+  const cleanCode = params.code.trim();
+  let codeMatches = false;
+  if (ref.verifyCodeHash) {
+    const candidateHash = await hashVerificationCode(ref.id, cleanCode);
+    codeMatches = constantTimeStringEqual(candidateHash, ref.verifyCodeHash);
+  } else if (ref.verifyCode) {
+    codeMatches = constantTimeStringEqual(ref.verifyCode, cleanCode);
+  }
+
+  if (!codeMatches) {
+    return { ok: false, error: "Incorrect verification code." };
+  }
+
+  ref.verified = true;
+  ref.verifiedAt = now;
+  delete ref.email;
+  ref.verifyCode = "";
+  delete ref.verifyCodeHash;
+  await persistVouchStore();
+  return { ok: true, referrer: ref };
 }

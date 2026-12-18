@@ -299,6 +299,7 @@ export async function handleLinqWebhookPost(
       ...(jobMeta.title ? { resolvedJobTitle: jobMeta.title } : {}),
       ...(jobMeta.company ? { resolvedJobCompany: jobMeta.company } : {}),
       ...(jobMeta.blocked ? { resolvedJobBlocked: true } : {}),
+      ...(jobMeta.notFound ? { resolvedJobUnreachable: true } : {}),
     };
     const baseBrainResult = processBrainMessage(brainReq);
     brainResult = baseBrainResult.duplicate

@@ -96,6 +96,15 @@ export function SiteFooter() {
               Changelog
             </Link>
           </p>
+          <p>
+            <Link to="/privacy" className="underline">
+              Privacy
+            </Link>{" "}
+            ·{" "}
+            <Link to="/terms" className="underline">
+              Terms
+            </Link>
+          </p>
           <p>Built for Merry Shipmas 2026 🎄</p>
         </div>
       </div>
