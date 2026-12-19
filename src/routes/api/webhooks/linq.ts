@@ -19,6 +19,7 @@ import {
 import {
   findPendingReferralForReferrerPhone,
   hydrateVouchStore,
+  markReferrerOptedInByPhone,
   markReferrerOptedOutByPhone,
   persistVouchStore,
 } from "@/lib/vouch-store";
@@ -111,10 +112,17 @@ export async function handleLinqWebhookPost(
 
   await hydrateVouchStore();
 
-  // Honor STOP for verified referrers as well as seekers
-  if ((upperText === "STOP" || upperText === "UNSUBSCRIBE") && parsed.senderHandle) {
+  // Honor STOP and START/REFER re-opt-in for verified referrers as well as seekers
+  if (
+    (upperText === "STOP" || upperText === "UNSUBSCRIBE" || upperText === "PARAR") &&
+    parsed.senderHandle
+  ) {
     markReferrerOptedOutByPhone(parsed.senderHandle);
     await persistVouchStore();
+  } else if ((upperText === "START" || upperText === "REFER") && parsed.senderHandle) {
+    if (markReferrerOptedInByPhone(parsed.senderHandle)) {
+      await persistVouchStore();
+    }
   }
 
   // Report privacy-safe HMAC-hashed user to Merry Shipmas (channel: "linq")

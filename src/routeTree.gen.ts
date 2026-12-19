@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as CompaniesRouteImport } from './routes/companies'
 import { Route as EmployersRouteImport } from './routes/employers'
@@ -37,6 +38,7 @@ import { Route as ApiFitCardsIdRouteImport } from './routes/api/fit-cards/$id'
 import { Route as ApiReferralsHandoffRouteImport } from './routes/api/referrals/handoff'
 import { Route as ApiReferralsSummaryRouteImport } from './routes/api/referrals/summary'
 import { Route as ApiReferrersIndexRouteImport } from './routes/api/referrers/index'
+import { Route as ApiReferrersApproveRouteImport } from './routes/api/referrers/approve'
 import { Route as ApiReferrersVerifyRouteImport } from './routes/api/referrers/verify'
 import { Route as ApiWebhooksLinqRouteImport } from './routes/api/webhooks/linq'
 import { Route as ApiWebhooksStripeRouteImport } from './routes/api/webhooks/stripe'
@@ -44,6 +46,11 @@ import { Route as ApiWebhooksStripeRouteImport } from './routes/api/webhooks/str
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChangelogRoute = ChangelogRouteImport.update({
@@ -181,6 +188,11 @@ const ApiReferrersIndexRoute = ApiReferrersIndexRouteImport.update({
   path: '/api/referrers/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiReferrersApproveRoute = ApiReferrersApproveRouteImport.update({
+  id: '/api/referrers/approve',
+  path: '/api/referrers/approve',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiReferrersVerifyRoute = ApiReferrersVerifyRouteImport.update({
   id: '/api/referrers/verify',
   path: '/api/referrers/verify',
@@ -199,6 +211,7 @@ const ApiWebhooksStripeRoute = ApiWebhooksStripeRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
   '/employers': typeof EmployersRoute
@@ -224,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/api/fit-cards/$id': typeof ApiFitCardsIdRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
+  '/api/referrers/approve': typeof ApiReferrersApproveRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
   '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
@@ -232,6 +246,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
   '/employers': typeof EmployersRoute
@@ -257,6 +272,7 @@ export interface FileRoutesByTo {
   '/api/fit-cards/$id': typeof ApiFitCardsIdRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
+  '/api/referrers/approve': typeof ApiReferrersApproveRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
   '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
@@ -266,6 +282,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/changelog': typeof ChangelogRoute
   '/companies': typeof CompaniesRoute
   '/employers': typeof EmployersRoute
@@ -291,6 +308,7 @@ export interface FileRoutesById {
   '/api/fit-cards/$id': typeof ApiFitCardsIdRoute
   '/api/referrals/handoff': typeof ApiReferralsHandoffRoute
   '/api/referrals/summary': typeof ApiReferralsSummaryRoute
+  '/api/referrers/approve': typeof ApiReferrersApproveRoute
   '/api/referrers/verify': typeof ApiReferrersVerifyRoute
   '/api/webhooks/linq': typeof ApiWebhooksLinqRoute
   '/api/webhooks/stripe': typeof ApiWebhooksStripeRoute
@@ -301,6 +319,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/changelog'
     | '/companies'
     | '/employers'
@@ -326,6 +345,7 @@ export interface FileRouteTypes {
     | '/api/fit-cards/$id'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
+    | '/api/referrers/approve'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
     | '/api/webhooks/stripe'
@@ -334,6 +354,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/changelog'
     | '/companies'
     | '/employers'
@@ -359,6 +380,7 @@ export interface FileRouteTypes {
     | '/api/fit-cards/$id'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
+    | '/api/referrers/approve'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
     | '/api/webhooks/stripe'
@@ -367,6 +389,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/admin'
     | '/changelog'
     | '/companies'
     | '/employers'
@@ -392,6 +415,7 @@ export interface FileRouteTypes {
     | '/api/fit-cards/$id'
     | '/api/referrals/handoff'
     | '/api/referrals/summary'
+    | '/api/referrers/approve'
     | '/api/referrers/verify'
     | '/api/webhooks/linq'
     | '/api/webhooks/stripe'
@@ -401,6 +425,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
   ChangelogRoute: typeof ChangelogRoute
   CompaniesRoute: typeof CompaniesRoute
   EmployersRoute: typeof EmployersRoute
@@ -426,6 +451,7 @@ export interface RootRouteChildren {
   ApiFitCardsIdRoute: typeof ApiFitCardsIdRoute
   ApiReferralsHandoffRoute: typeof ApiReferralsHandoffRoute
   ApiReferralsSummaryRoute: typeof ApiReferralsSummaryRoute
+  ApiReferrersApproveRoute: typeof ApiReferrersApproveRoute
   ApiReferrersVerifyRoute: typeof ApiReferrersVerifyRoute
   ApiWebhooksLinqRoute: typeof ApiWebhooksLinqRoute
   ApiWebhooksStripeRoute: typeof ApiWebhooksStripeRoute
@@ -440,6 +466,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/changelog': {
@@ -631,6 +664,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiReferrersIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/referrers/approve': {
+      id: '/api/referrers/approve'
+      path: '/api/referrers/approve'
+      fullPath: '/api/referrers/approve'
+      preLoaderRoute: typeof ApiReferrersApproveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/referrers/verify': {
       id: '/api/referrers/verify'
       path: '/api/referrers/verify'
@@ -657,6 +697,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
   ChangelogRoute: ChangelogRoute,
   CompaniesRoute: CompaniesRoute,
   EmployersRoute: EmployersRoute,
@@ -682,6 +723,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFitCardsIdRoute: ApiFitCardsIdRoute,
   ApiReferralsHandoffRoute: ApiReferralsHandoffRoute,
   ApiReferralsSummaryRoute: ApiReferralsSummaryRoute,
+  ApiReferrersApproveRoute: ApiReferrersApproveRoute,
   ApiReferrersVerifyRoute: ApiReferrersVerifyRoute,
   ApiWebhooksLinqRoute: ApiWebhooksLinqRoute,
   ApiWebhooksStripeRoute: ApiWebhooksStripeRoute,

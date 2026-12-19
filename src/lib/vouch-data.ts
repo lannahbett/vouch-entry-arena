@@ -24,6 +24,7 @@ export const API = {
   brain: "/api/brain",
   referrers: "/api/referrers",
   verifyReferrer: "/api/referrers/verify",
+  approveReferrer: "/api/referrers/approve",
   companies: "/api/companies",
   metrics: "/api/metrics",
   feedback: "/api/feedback",
@@ -103,6 +104,18 @@ export type ChangelogEntry = {
 };
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "v0.7",
+    date: "December 19, 2026",
+    title:
+      "Insider UX Loop Fix, Waiting Candidate Queue, LinkedIn Admin Approval & Security Hardening",
+    fromFeedback: true,
+    items: [
+      "Eliminated the confusing 'insider mode' text loop: replying FLAG/YES/NO with no pending request now explains clearly how referrals work, and verified insiders can text QUEUE to pull waiting candidates at their company or DEMO to practice a live referral card anytime.",
+      "Added a secure admin approval workflow (/api/referrers/approve + /admin, protected by constant-time Bearer secret auth and IP rate limits) so pending LinkedIn referrers can be reviewed, activated onto /companies, and notified by text instead of staying stuck in pending review.",
+      "Fixed STOP → START re-opt-in for verified referrers, normalized European 00-prefixed international phone numbers (e.g. 0036… → +36…), and added IP rate limiting to referrer signups, /api/brain text messages, and referral handoff/summary token lookups.",
+    ],
+  },
   {
     version: "v0.6.3",
     date: "December 18, 2026",

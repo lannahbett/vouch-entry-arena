@@ -194,6 +194,26 @@ export async function handleBrainPost(
     );
   }
 
+  const msgClientKey = await getClientRateKey(request);
+  const msgLimit = await checkRateLimit({
+    namespace: "brain-msg",
+    key: msgClientKey,
+    limit: 120,
+    windowSeconds: 3600,
+  });
+  if (!msgLimit.allowed) {
+    return Response.json(
+      { ok: false, error: "Too many messages from this device. Please wait a bit and try again." },
+      {
+        status: 429,
+        headers: {
+          "cache-control": "no-store",
+          "retry-after": String(msgLimit.retryAfterSeconds),
+        },
+      },
+    );
+  }
+
   const req: BrainRequest = {
     sessionId,
     message,

@@ -102,6 +102,23 @@ export type SeekerStoredProfile = {
   updatedAt: number;
 };
 
+export type WaitingSeekerRecord = {
+  id: string;
+  sessionId: string;
+  seekerChatId?: string;
+  seekerPhone?: string;
+  seekerName: string;
+  seekerSchool: string;
+  seekerEmployer: string;
+  jobTitle: string;
+  jobCompany: string;
+  jobUrl?: string;
+  fitPercent: number;
+  strengths: string[];
+  gaps: string[];
+  createdAt: number;
+};
+
 export type ProEntitlementRecord = {
   key: string;
   creditsRemaining: number;
@@ -193,6 +210,7 @@ const pilotLeads: PilotLeadRecord[] = [];
 const userFeedbackList: UserFeedbackRecord[] = [];
 const seekerProfiles = new Map<string, SeekerStoredProfile>();
 const proEntitlements = new Map<string, ProEntitlementRecord>();
+const waitingSeekers = new Map<string, WaitingSeekerRecord>();
 const paidPartners: PaidPartnerRecord[] = [];
 const visitorKeySet = new Set<string>();
 const visitorCountryCounts = new Map<string, number>();
@@ -201,7 +219,11 @@ let totalSiteVisits = 0;
 
 export function normalizePhone(raw: string): string {
   const trimmed = raw.trim();
-  const digits = trimmed.replace(/[^\d]/g, "");
+  let digits = trimmed.replace(/[^\d]/g, "");
+  // Convert European/international 00-prefix (e.g. 0036705411424) to E.164 (+36705411424)
+  if (!trimmed.startsWith("+") && digits.startsWith("00") && digits.length >= 9) {
+    digits = digits.slice(2);
+  }
   if (digits.length < 7 || digits.length > 15) return "";
   return `+${digits}`;
 }
@@ -497,6 +519,53 @@ export function approvePendingReferrer(
   return ref;
 }
 
+export function listPendingReferrers(): {
+  id: string;
+  name: string;
+  company: string;
+  verificationMethod: VerificationMethod;
+  linkedinUrl?: string;
+  role?: string;
+  schools: string[];
+  pastEmployers: string[];
+  monthlyLimit: 1 | 2;
+  createdAt: string;
+}[] {
+  const pending: {
+    id: string;
+    name: string;
+    company: string;
+    verificationMethod: VerificationMethod;
+    linkedinUrl?: string;
+    role?: string;
+    schools: string[];
+    pastEmployers: string[];
+    monthlyLimit: 1 | 2;
+    createdAt: string;
+  }[] = [];
+  for (const ref of referrers.values()) {
+    if (!ref.verified && !ref.optedOut) {
+      pending.push({
+        id: ref.id,
+        name: ref.name,
+        company: ref.company,
+        verificationMethod: ref.verificationMethod,
+        ...(ref.linkedinUrl ? { linkedinUrl: ref.linkedinUrl } : {}),
+        ...(ref.role ? { role: ref.role } : {}),
+        schools: ref.schools,
+        pastEmployers: ref.pastEmployers,
+        monthlyLimit: ref.monthlyLimit,
+        createdAt: new Date(ref.createdAt).toISOString(),
+      });
+    }
+  }
+  return pending.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function deleteReferrerById(referrerId: string): boolean {
+  return referrers.delete(referrerId.trim());
+}
+
 /**
  * Test-only helper to read the pending 6-digit OTP in Vitest without ever exposing it in HTTP responses.
  */
@@ -604,6 +673,97 @@ export function markReferrerOptedOutByPhone(rawPhone: string): boolean {
   if (!ref) return false;
   ref.optedOut = true;
   return true;
+}
+
+export function markReferrerOptedInByPhone(rawPhone: string): boolean {
+  const normalized = normalizePhone(rawPhone);
+  if (!normalized) return false;
+  let updated = false;
+  for (const ref of referrers.values()) {
+    if (ref.phone === normalized && ref.optedOut) {
+      ref.optedOut = false;
+      updated = true;
+    }
+  }
+  return updated;
+}
+
+const MAX_WAITING_SEEKERS = 50;
+
+export function recordWaitingSeeker(params: {
+  sessionId: string;
+  seekerChatId?: string;
+  seekerPhone?: string;
+  seekerName: string;
+  seekerSchool: string;
+  seekerEmployer: string;
+  jobTitle: string;
+  jobCompany: string;
+  jobUrl?: string;
+  fitPercent: number;
+  strengths: string[];
+  gaps: string[];
+  nowMs?: number;
+}): WaitingSeekerRecord {
+  const key = `${params.sessionId}:${params.jobCompany.trim().toLowerCase()}`;
+  const existing = waitingSeekers.get(key);
+  const rec: WaitingSeekerRecord = {
+    id: existing?.id ?? crypto.randomUUID(),
+    sessionId: params.sessionId,
+    ...(params.seekerChatId ? { seekerChatId: params.seekerChatId } : {}),
+    ...(params.seekerPhone ? { seekerPhone: params.seekerPhone } : {}),
+    seekerName: params.seekerName,
+    seekerSchool: params.seekerSchool,
+    seekerEmployer: params.seekerEmployer,
+    jobTitle: params.jobTitle,
+    jobCompany: params.jobCompany,
+    ...(params.jobUrl ? { jobUrl: params.jobUrl } : {}),
+    fitPercent: params.fitPercent,
+    strengths: params.strengths.slice(0, 3),
+    gaps: params.gaps.slice(0, 2),
+    createdAt: params.nowMs ?? Date.now(),
+  };
+  if (waitingSeekers.size >= MAX_WAITING_SEEKERS && !waitingSeekers.has(key)) {
+    const oldest = waitingSeekers.keys().next().value;
+    if (oldest) waitingSeekers.delete(oldest);
+  }
+  waitingSeekers.set(key, rec);
+  return rec;
+}
+
+export function findWaitingSeekersForCompany(companyName: string): WaitingSeekerRecord[] {
+  const target = companyName.trim().toLowerCase();
+  if (!target) return [];
+  const matches: WaitingSeekerRecord[] = [];
+  for (const w of waitingSeekers.values()) {
+    const co = w.jobCompany.trim().toLowerCase();
+    if (co === target || co.includes(target) || target.includes(co)) {
+      matches.push(w);
+    }
+  }
+  return matches.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function removeWaitingSeekerById(id: string): boolean {
+  for (const [k, v] of waitingSeekers.entries()) {
+    if (v.id === id) {
+      waitingSeekers.delete(k);
+      return true;
+    }
+  }
+  return false;
+}
+
+export function deleteWaitingSeekersBySessionOrPhone(sessionId: string, rawPhone?: string): void {
+  const normPhone = rawPhone ? normalizePhone(rawPhone) : "";
+  for (const [k, v] of waitingSeekers.entries()) {
+    if (
+      v.sessionId === sessionId ||
+      (normPhone && v.seekerPhone && normalizePhone(v.seekerPhone) === normPhone)
+    ) {
+      waitingSeekers.delete(k);
+    }
+  }
 }
 
 /**
@@ -1366,6 +1526,7 @@ export function resetStoreForTests(): void {
   userFeedbackList.length = 0;
   seekerProfiles.clear();
   proEntitlements.clear();
+  waitingSeekers.clear();
   paidPartners.length = 0;
   visitorKeySet.clear();
   visitorCountryCounts.clear();
@@ -1392,6 +1553,7 @@ type StoreSnapshot = {
   userFeedbackList?: UserFeedbackRecord[];
   seekerProfiles?: SeekerStoredProfile[];
   proEntitlements?: ProEntitlementRecord[];
+  waitingSeekers?: WaitingSeekerRecord[];
   paidPartners?: PaidPartnerRecord[];
   visitors?: PersistedVisitorData;
 };
@@ -1598,6 +1760,14 @@ export async function hydrateVouchStore(): Promise<void> {
       }
     }
   }
+  if (Array.isArray(snap.waitingSeekers)) {
+    for (const ws of snap.waitingSeekers) {
+      if (ws && typeof ws.id === "string" && typeof ws.sessionId === "string") {
+        const key = `${ws.sessionId}:${ws.jobCompany.trim().toLowerCase()}`;
+        waitingSeekers.set(key, ws);
+      }
+    }
+  }
   if (Array.isArray(snap.paidPartners)) {
     const existingPartners = new Set(paidPartners.map((p) => p.stripeSessionId));
     for (const pp of snap.paidPartners) {
@@ -1673,6 +1843,7 @@ export async function persistVouchStore(): Promise<boolean> {
     userFeedbackList: [...userFeedbackList],
     seekerProfiles: Array.from(seekerProfiles.values()),
     proEntitlements: Array.from(proEntitlements.values()),
+    waitingSeekers: Array.from(waitingSeekers.values()),
     paidPartners: [...paidPartners],
     visitors: {
       visitorKeys: Array.from(visitorKeySet).slice(-MAX_VISITOR_KEYS),

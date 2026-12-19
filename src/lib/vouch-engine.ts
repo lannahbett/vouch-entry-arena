@@ -41,17 +41,22 @@ import {
   createReferralRequest,
   deleteReferrerByPhone,
   deleteSeekerProfile,
+  deleteWaitingSeekersBySessionOrPhone,
   findPendingReferralForReferrerPhone,
   findVerifiedReferrerMatch,
+  findWaitingSeekersForCompany,
   getProEntitlement,
   getReferrerByPhoneAnyStatus,
   getSeekerProfile,
   getVerifiedConnectorCompanies,
   getVerifiedReferrerByPhone,
+  markReferrerOptedInByPhone,
   markReferrerOptedOutByPhone,
   recordPilotLead,
   recordSeekerOnboarded,
   recordUserFeedback,
+  recordWaitingSeeker,
+  removeWaitingSeekerById,
   resetStoreForTests,
   resolveReferralRequest,
   upsertSeekerProfile,
@@ -1217,6 +1222,20 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
+        recordWaitingSeeker({
+          sessionId,
+          ...(req.seekerChatId ? { seekerChatId: req.seekerChatId } : {}),
+          ...(req.seekerPhone ? { seekerPhone: req.seekerPhone } : {}),
+          seekerName: profile.name,
+          seekerSchool: profile.school,
+          seekerEmployer: profile.employer,
+          jobTitle: evaluation.title,
+          jobCompany: evaluation.company,
+          ...(evaluation.url ? { jobUrl: evaluation.url } : {}),
+          fitPercent: evaluation.fitPercent,
+          strengths: evaluation.strengths,
+          gaps: evaluation.gaps,
+        });
         return [
           `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nHow matching works: Vouch connects you with verified insiders who share your school or a past employer. No verified insider at ${evaluation.company} matches your background yet — reply TIPS (or attach your PDF CV) for your personal CV review & rewrite, we'll text you if an insider joins, or browse active companies at /companies.`,
         ];
@@ -1263,6 +1282,20 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
+        recordWaitingSeeker({
+          sessionId,
+          ...(req.seekerChatId ? { seekerChatId: req.seekerChatId } : {}),
+          ...(req.seekerPhone ? { seekerPhone: req.seekerPhone } : {}),
+          seekerName: profile.name,
+          seekerSchool: profile.school,
+          seekerEmployer: profile.employer,
+          jobTitle: evaluation.title,
+          jobCompany: evaluation.company,
+          ...(evaluation.url ? { jobUrl: evaluation.url } : {}),
+          fitPercent: evaluation.fitPercent,
+          strengths: evaluation.strengths,
+          gaps: evaluation.gaps,
+        });
         return [
           `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nHow matching works: Vouch connects you with verified insiders who share your school or a past employer. No verified insider at ${evaluation.company} matches your background yet — reply TIPS (or attach your PDF CV) for your personal CV review & rewrite, or browse active companies at /companies.`,
         ];
@@ -1285,13 +1318,148 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     ];
   }
 
+  const earlyRoleIntent = detectRoleIntent(text);
+  if (req.seekerPhone && (cmd === "START" || earlyRoleIntent === "referrer")) {
+    markReferrerOptedInByPhone(req.seekerPhone);
+  }
+
   const verifiedReferrer = req.seekerPhone
     ? getVerifiedReferrerByPhone(req.seekerPhone)
     : undefined;
   const anyReferrer = req.seekerPhone ? getReferrerByPhoneAnyStatus(req.seekerPhone) : undefined;
 
   const referrerWelcomeBack = (ref: ReferrerRecord) =>
-    `Welcome back, ${ref.name}! You are active as an insider for ${ref.company}. We will text you when a candidate matches your background. (Text SEEK if you're looking for a job yourself.)`;
+    `Welcome back, ${ref.name}! You are active as an insider for ${ref.company}. We will text you automatically when a candidate matches your background (max ${ref.monthlyLimit}/month) — you just reply YES, FLAG, or NO.\n\nCommands:\n• QUEUE — check waiting candidates at ${ref.company} right now\n• DEMO — practice with a sample candidate request\n• Text SEEK if you're looking for a job yourself`;
+
+  const buildPendingReferrerStatus = (ref: ReferrerRecord): string => {
+    if (ref.verificationMethod === "linkedin") {
+      return `Hi ${ref.name}! Your LinkedIn referrer profile for ${ref.company} is in quick manual review so candidates stay safe (or verify your work email at ${PUBLIC_ORIGIN}/refer for instant activation).\n\nMeanwhile, reply DEMO to practice with a sample candidate card, or SEEK if you're looking for a job yourself.`;
+    }
+    return `Hi ${ref.name}! Your ${ref.company} registration is still waiting for your 6-digit work-email code at ${PUBLIC_ORIGIN}/refer.\n\nOnce verified, we'll text you matching candidates automatically (or reply DEMO to try a sample referral right now, or SEEK to look for a job).`;
+  };
+
+  function startInsiderDemo(): BrainResponse {
+    const demoCompany = verifiedReferrer?.company ?? anyReferrer?.company ?? "Acme";
+    const demoSchool = verifiedReferrer?.schools[0] ?? anyReferrer?.schools[0] ?? "LUMS";
+    const demoProfile: SeekerProfile = {
+      name: "Sample Candidate",
+      school: demoSchool,
+      employer: "Careem",
+    };
+    const demoJob: JobEvaluation = {
+      title: "Product Manager",
+      company: demoCompany,
+      fitPercent: 86,
+      strengths: [
+        "4+ years shipping B2B & consumer products",
+        "Strong cross-functional delivery & SQL analytics",
+        `Shared background (${demoSchool})`,
+      ],
+      gaps: ["Enterprise stakeholder scale"],
+      cvTip: "Highlight measurable product launch metrics in bullet #1.",
+      matchedBy: "school",
+      matchedValue: demoSchool,
+    };
+    session.profile = demoProfile;
+    session.job = demoJob;
+    session.stage = "sent";
+    session.referralStatus = "pending";
+    const card = buildReferrerPreview(demoProfile, demoJob);
+    return finish([
+      `Here's a live practice candidate card for ${demoCompany} (nothing real is sent):\n\n${card}`,
+    ]);
+  }
+
+  function handleInsiderQueue(): BrainResponse {
+    if (!verifiedReferrer) {
+      if (anyReferrer && !anyReferrer.verified) {
+        return finish([buildPendingReferrerStatus(anyReferrer)]);
+      }
+      return finish([
+        `To see waiting candidates at your company, verify once at ${PUBLIC_ORIGIN}/refer (takes 30 seconds). Want to see how a referral card looks first? Reply DEMO — or reply SEEK to look for a job yourself.`,
+      ]);
+    }
+
+    // 1. Check if there is already a live pending referral request for this referrer's phone
+    const existingPending = req.seekerPhone
+      ? findPendingReferralForReferrerPhone(req.seekerPhone)
+      : undefined;
+    if (existingPending) {
+      const preview = buildReferrerPreview(
+        {
+          name: existingPending.seekerName,
+          school: existingPending.seekerSchool,
+          employer: existingPending.seekerEmployer,
+        },
+        {
+          title: existingPending.jobTitle,
+          company: existingPending.jobCompany,
+          fitPercent: existingPending.fitPercent,
+          strengths: existingPending.strengths,
+          gaps: existingPending.gaps,
+          cvTip: "",
+          matchedBy: existingPending.matchedBy,
+          matchedValue: existingPending.matchedValue,
+        },
+      );
+      return finish([
+        `You have 1 pending referral request at ${verifiedReferrer.company}:\n\n${preview}`,
+      ]);
+    }
+
+    // 2. Otherwise check if any job seeker is waiting for this referrer's company and promote them!
+    const waiting = findWaitingSeekersForCompany(verifiedReferrer.company);
+    const nextSeeker = waiting[0];
+    if (nextSeeker) {
+      const sharedSchool = verifiedReferrer.schools.find(
+        (s) => s.trim().toLowerCase() === nextSeeker.seekerSchool.trim().toLowerCase(),
+      );
+      const matchedBy: "school" | "employer" = sharedSchool ? "school" : "employer";
+      const matchedValue = sharedSchool ?? nextSeeker.seekerEmployer;
+      createReferralRequest({
+        seekerSessionId: nextSeeker.sessionId,
+        ...(nextSeeker.seekerChatId ? { seekerChatId: nextSeeker.seekerChatId } : {}),
+        ...(nextSeeker.seekerPhone ? { seekerPhone: nextSeeker.seekerPhone } : {}),
+        seekerName: nextSeeker.seekerName,
+        seekerSchool: nextSeeker.seekerSchool,
+        seekerEmployer: nextSeeker.seekerEmployer,
+        referrer: verifiedReferrer,
+        jobTitle: nextSeeker.jobTitle,
+        jobCompany: verifiedReferrer.company,
+        ...(nextSeeker.jobUrl ? { jobUrl: nextSeeker.jobUrl } : {}),
+        fitPercent: nextSeeker.fitPercent,
+        strengths: nextSeeker.strengths,
+        gaps: nextSeeker.gaps,
+        matchedBy,
+        matchedValue,
+      });
+      removeWaitingSeekerById(nextSeeker.id);
+      const preview = buildReferrerPreview(
+        {
+          name: nextSeeker.seekerName,
+          school: nextSeeker.seekerSchool,
+          employer: nextSeeker.seekerEmployer,
+        },
+        {
+          title: nextSeeker.jobTitle,
+          company: verifiedReferrer.company,
+          fitPercent: nextSeeker.fitPercent,
+          strengths: nextSeeker.strengths,
+          gaps: nextSeeker.gaps,
+          cvTip: "",
+          matchedBy,
+          matchedValue,
+        },
+      );
+      return finish([
+        `Found ${waiting.length} waiting candidate(s) for ${verifiedReferrer.company}! Here is the first anonymized summary:\n\n${preview}`,
+      ]);
+    }
+
+    return finish([
+      `No candidates are waiting for ${verifiedReferrer.company} right now (0 pending). As soon as a job seeker checks a ${verifiedReferrer.company} role, I'll text you their anonymous summary automatically.\n\nWant to practice how YES / FLAG / NO work right now? Reply DEMO (or SEEK to look for a job yourself).`,
+    ]);
+  }
 
   // Global trust & safety commands
   if (cmd === "STOP" || cmd === "UNSUBSCRIBE" || cmd === "PARAR") {
@@ -1326,6 +1494,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     session.stage = "idle";
     deleteSeekerProfile(sessionId);
     if (req.seekerPhone) deleteSeekerProfile(req.seekerPhone);
+    deleteWaitingSeekersBySessionOrPhone(sessionId, req.seekerPhone);
     const deletedReferrer = req.seekerPhone ? deleteReferrerByPhone(req.seekerPhone) : false;
     return finish([
       deletedReferrer
@@ -1472,8 +1641,37 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     return finish([buildSideQuestionAnswer(sideQuestion, session.stage)]);
   }
 
+  // Insider self-service commands: DEMO (practice card) & QUEUE / STATUS / "how do I refer?"
+  if (
+    cmd === "DEMO" ||
+    cmd === "SAMPLE" ||
+    cmd === "PRACTICE" ||
+    /\b(try\s+a\s+demo|practice\s+referral|sample\s+candidate|test\s+referral)\b/i.test(text)
+  ) {
+    session.activeRole = "referrer";
+    delete session.optedOut;
+    delete session.awaitingFeedback;
+    return startInsiderDemo();
+  }
+
+  if (
+    cmd === "QUEUE" ||
+    cmd === "CANDIDATES" ||
+    cmd === "WAITING" ||
+    cmd === "MATCHES" ||
+    cmd === "STATUS" ||
+    /\b(how\s+do\s+i\s+refer|how\s+to\s+refer|who\s+can\s+i\s+refer|any\s+candidates|waiting\s+candidates|see\s+candidates|check\s+queue|refer\s+people\s+already)\b/i.test(
+      text,
+    )
+  ) {
+    session.activeRole = "referrer";
+    delete session.optedOut;
+    delete session.awaitingFeedback;
+    return handleInsiderQueue();
+  }
+
   // Dual-identity role switcher: SEEK / REFER / HIRE (PILOT) & natural phrases — never wipes saved profile
-  const roleIntent = detectRoleIntent(text);
+  const roleIntent = earlyRoleIntent;
   if (roleIntent === "referrer") {
     session.activeRole = "referrer";
     delete session.optedOut;
@@ -1482,12 +1680,10 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       return finish([referrerWelcomeBack(verifiedReferrer)]);
     }
     if (anyReferrer && !anyReferrer.verified) {
-      return finish([
-        `I see your ${anyReferrer.company} registration is still waiting for work-email verification. Finish verifying at ${PUBLIC_ORIGIN}/refer, then text START here.`,
-      ]);
+      return finish([buildPendingReferrerStatus(anyReferrer)]);
     }
     return finish([
-      `Awesome — keep 100% of your company's official referral bonus ($1k–$5k+) on your terms! Sign up at ${PUBLIC_ORIGIN}/refer with your work email (permanently deleted after 1 code) or LinkedIn. You submit YES referrals through your company's own portal, or reply FLAG to pass anonymized fits to Talent Sourcing with zero personal endorsement. (In-house Talent Sourcer or HR? Text HIRE or visit ${PUBLIC_ORIGIN}/employers.)`,
+      `Awesome — keep 100% of your company's official referral bonus ($1k–$5k+) on your terms! Sign up once at ${PUBLIC_ORIGIN}/refer with your work email (permanently deleted after 1 code) or LinkedIn.\n\nHow it works: Vouch automatically texts you when a vetted candidate matches your company — you don't need to search. Just reply YES (submit via your company portal), FLAG (pass anonymously to Talent Sourcing), or NO.\n\nReply DEMO to preview a sample candidate card right now, or SEEK to look for a job yourself. (In-house Talent Sourcer or HR? Text HIRE or visit ${PUBLIC_ORIGIN}/employers.)`,
     ]);
   }
 
@@ -1520,10 +1716,29 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
 
   // Referrer commands (YES / FLAG / NO — exact or natural phrasing) when a referral request is pending
   const referrerIntent = detectReferrerDecisionIntent(text);
-  if ((role === "referrer" || session.stage === "sent") && referrerIntent) {
+  if (
+    (role === "referrer" || session.activeRole === "referrer" || session.stage === "sent") &&
+    referrerIntent
+  ) {
+    // 1. If this phone has a real pending referral request in the persistent store (e.g. promoted via QUEUE), resolve it for real!
+    if (req.seekerPhone) {
+      const realPending = findPendingReferralForReferrerPhone(req.seekerPhone);
+      if (realPending) {
+        const resolved = handleRealReferrerDecision({
+          referrerPhone: req.seekerPhone,
+          decision: referrerIntent,
+        });
+        if (resolved) {
+          return finish([resolved.referrerReply], {
+            seekerNotification: resolved.seekerNotify.text,
+          });
+        }
+      }
+    }
+
     if (session.stage !== "sent" || !session.job || !session.profile) {
       return finish([
-        "There is no pending referral request right now. Complete a seeker request with ASK first.",
+        "There is no active candidate request waiting for your reply yet — YES, FLAG, and NO answer a candidate card after Vouch sends one.\n\n• Reply QUEUE to check waiting candidates at your company\n• Reply DEMO to practice with a sample candidate card right now\n• Reply SEEK if you're looking for a job yourself",
       ]);
     }
 
@@ -1534,7 +1749,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       const referrerReply = [
         "Thank you for helping! 🎉",
         "",
-        `Here are ${session.profile.name}'s details and CV through a secure link (sample v0.1 preview).`,
+        `Here are ${session.profile.name}'s details and CV through a secure link (sample preview).`,
         `Please submit the candidate through ${company}'s official referral portal so your company's referral policy and bonus process are respected.`,
         "",
         "You have earned a Connector badge!",
@@ -1607,8 +1822,11 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     if (verifiedReferrer) {
       return finish([referrerWelcomeBack(verifiedReferrer)]);
     }
+    if (anyReferrer && !anyReferrer.verified) {
+      return finish([buildPendingReferrerStatus(anyReferrer)]);
+    }
     return finish([
-      `You're in insider mode. Verify your company email at ${PUBLIC_ORIGIN}/refer, or text SEEK to look for a job yourself.`,
+      `You're set up to refer candidates — once you verify at ${PUBLIC_ORIGIN}/refer, Vouch automatically texts you when a matching job seeker applies to your company (you just reply YES, FLAG, or NO).\n\n• Reply DEMO to preview a sample candidate card right now\n• Reply SEEK if you're looking for a job yourself`,
     ]);
   }
 

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { isTestRuntime } from "@/lib/persistent-store";
+import { checkRateLimit, getClientRateKey } from "@/lib/rate-limit";
 import { getServerEnv } from "@/lib/server-env";
 import {
   createReferrerVerificationToken,
@@ -94,6 +95,30 @@ export async function handleReferrersPost(
     nowMs?: number;
   },
 ): Promise<Response> {
+  const clientKey = await getClientRateKey(request);
+  const rl = await checkRateLimit({
+    namespace: "referrer-signup",
+    key: clientKey,
+    limit: 15,
+    windowSeconds: 3600,
+    ...(deps?.nowMs !== undefined ? { nowMs: deps.nowMs } : {}),
+  });
+  if (!rl.allowed) {
+    return Response.json(
+      {
+        ok: false,
+        error: "Too many referrer registrations from this device. Please try again later.",
+      },
+      {
+        status: 429,
+        headers: {
+          "cache-control": "no-store",
+          "retry-after": String(rl.retryAfterSeconds),
+        },
+      },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
