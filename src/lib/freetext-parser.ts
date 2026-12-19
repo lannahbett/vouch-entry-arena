@@ -25,13 +25,17 @@ export function detectRoleIntent(text: string): RoleIntent | null {
   const upper = clean.toUpperCase();
   const lower = clean.toLowerCase();
 
-  if (upper === "REFER") return "referrer";
-  if (upper === "SEEK") return "seeker";
-  if (upper === "HIRE" || upper === "PILOT") return "recruiter";
+  if (upper === "REFER" || upper === "INDICAR" || upper === "REFERIR") return "referrer";
+  if (upper === "SEEK" || upper === "BUSCAR" || upper === "VAGA" || upper === "EMPLEO") {
+    return "seeker";
+  }
+  if (upper === "HIRE" || upper === "PILOT" || upper === "CONTRATAR" || upper === "PILOTO") {
+    return "recruiter";
+  }
 
-  // Referrer conversational phrases
+  // Referrer conversational phrases (EN / PT-BR / ES)
   if (
-    /\b(want\s+to\s+refer|would\s+like\s+to\s+refer|like\s+to\s+refer|refer\s+people|want\s+to\s+vouch|vouch\s+for\s+people|become\s+a\s+referrer|sign\s+up\s+as\s+a?\s*(referrer|insider)|i'?m\s+an?\s*(referrer|insider)|registered\s+(with\s+my\s+company\s+email|as\s+a?\s*referrer)|switch\s+to\s+referrer)\b/i.test(
+    /\b(want\s+to\s+refer|would\s+like\s+to\s+refer|like\s+to\s+refer|refer\s+people|want\s+to\s+vouch|vouch\s+for\s+people|become\s+a\s+referrer|sign\s+up\s+as\s+a?\s*(referrer|insider)|i'?m\s+an?\s*(referrer|insider)|registered\s+(with\s+my\s+company\s+email|as\s+a?\s*referrer)|switch\s+to\s+referrer|quero\s+indicar|gostaria\s+de\s+indicar|quiero\s+referir|me\s+gustar[ií]a\s+referir)\b/i.test(
       lower,
     ) ||
     (/^i\s+work\s+at\s+/i.test(lower) && !/\b(looking\s+for|apply|job\s+link)\b/i.test(lower))
@@ -39,18 +43,18 @@ export function detectRoleIntent(text: string): RoleIntent | null {
     return "referrer";
   }
 
-  // Recruiter / employer pilot conversational phrases
+  // Recruiter / employer pilot conversational phrases (EN / PT-BR / ES)
   if (
-    /\b(want\s+to\s+hire|would\s+like\s+to\s+hire|we\s+are\s+hiring|we'?re\s+hiring|my\s+company\s+is\s+hiring|join\s+the\s+pilot|founding\s+partner\s+pilot|for\s+employers)\b/i.test(
+    /\b(want\s+to\s+hire|would\s+like\s+to\s+hire|we\s+are\s+hiring|we'?re\s+hiring|my\s+company\s+is\s+hiring|join\s+the\s+pilot|founding\s+partner\s+pilot|for\s+employers|quero\s+contratar|estamos\s+contratando|quiero\s+contratar)\b/i.test(
       lower,
     )
   ) {
     return "recruiter";
   }
 
-  // Seeker explicit role-switch phrases
+  // Seeker explicit role-switch phrases (EN / PT-BR / ES)
   if (
-    /\b(switch\s+to\s+seeker|i'?m\s+looking\s+for\s+a\s+job|looking\s+for\s+a\s+job\s+myself|want\s+to\s+find\s+a\s+job|need\s+a\s+referral\s+myself)\b/i.test(
+    /\b(switch\s+to\s+seeker|i'?m\s+looking\s+for\s+a\s+job|looking\s+for\s+a\s+job\s+myself|want\s+to\s+find\s+a\s+job|need\s+a\s+referral\s+myself|estou\s+buscando\s+(emprego|vaga)|procuro\s+(emprego|vaga)|estoy\s+buscando\s+(empleo|trabajo))\b/i.test(
       lower,
     )
   ) {
@@ -141,50 +145,54 @@ export function detectSideQuestion(text: string): SideQuestionKind | null {
   const clean = text.trim().toLowerCase();
   if (!clean) return null;
 
-  // Pricing / free check (note: suspicious payment offers like "can I pay a fee for a referral" are handled earlier by REPORT check)
+  // Pricing / free check (EN / PT-BR / ES)
   if (
-    /\b(is\s+(this|it|vouch)\s+free|do\s+i\s+(have\s+to\s+)?pay|how\s+much\s+does\s+(this|it|vouch)\s+cost|any\s+cost|does\s+it\s+cost|pricing|cost\s+anything)\b/i.test(
+    /\b(is\s+(this|it|vouch)\s+free|do\s+i\s+(have\s+to\s+)?pay|how\s+much\s+does\s+(this|it|vouch)\s+cost|any\s+cost|does\s+it\s+cost|pricing|cost\s+anything|[eé]\s+gr[aá]tis|custa\s+algo|es\s+gratis|cu[aá]nto\s+cuesta)\b/i.test(
       clean,
     )
   ) {
     return "free";
   }
 
-  // Privacy check
+  // Privacy check (EN / PT-BR / ES)
   if (
-    /\b(is\s+my\s+(cv|resume|info|data|number|name)\s+(private|safe|hidden)|will\s+they\s+see\s+my\s+(name|cv|resume|number|contact)|privacy|anonymous)\b/i.test(
+    /\b(is\s+my\s+(cv|resume|info|data|number|name)\s+(private|safe|hidden)|will\s+they\s+see\s+my\s+(name|cv|resume|number|contact)|privacy|anonymous|privacidade|privacidad|an[oôó]nimo)\b/i.test(
       clean,
     )
   ) {
     return "privacy";
   }
 
-  // Connector companies list
+  // Connector companies list (EN / PT-BR / ES)
   if (
-    /\b(which\s+companies|what\s+companies|list\s+of\s+companies|connector\s+companies|where\s+do\s+you\s+have\s+(referrers|connectors|insiders)|who\s+can\s+refer)\b/i.test(
+    /\b(which\s+companies|what\s+companies|list\s+of\s+companies|connector\s+companies|where\s+do\s+you\s+have\s+(referrers|connectors|insiders)|who\s+can\s+refer|quais\s+empresas|qu[eé]\s+empresas)\b/i.test(
       clean,
     )
   ) {
     return "companies";
   }
 
-  // General help / how it works
-  if (/^(help|\?|how\s+does\s+(this|it|vouch)\s+work\??|what\s+do\s+i\s+do\??)$/i.test(clean)) {
+  // General help / how it works (EN / PT-BR / ES)
+  if (
+    /^(help|\?|ajuda|ayuda|how\s+does\s+(this|it|vouch)\s+work\??|what\s+do\s+i\s+do\??|como\s+funciona\??|c[oó]mo\s+funciona\??)$/i.test(
+      clean,
+    )
+  ) {
     return "how";
   }
 
   return null;
 }
 
-/** Detects natural seeker replies for ASK or TIPS while in awaiting_ask. */
+/** Detects natural seeker replies for ASK or TIPS while in awaiting_ask (EN / PT-BR / ES). */
 export function detectSeekerActionIntent(text: string): "ASK" | "TIPS" | null {
   const clean = text.trim().toLowerCase();
   if (!clean) return null;
 
   // TIPS intent
   if (
-    /^(tips?|advice|feedback)[\s!.,?]*$/i.test(clean) ||
-    /\b(how\s+(do|can)\s+i\s+improve|improve\s+my\s+(fit|cv|resume|chances)|cv\s+tips?|resume\s+tips?|fit\s+report|what\s+should\s+i\s+(fix|improve)|show\s+tips?)\b/i.test(
+    /^(tips?|advice|feedback|dicas?|consejos?)[\s!.,?]*$/i.test(clean) ||
+    /\b(how\s+(do|can)\s+i\s+improve|improve\s+my\s+(fit|cv|resume|chances)|cv\s+tips?|resume\s+tips?|fit\s+report|what\s+should\s+i\s+(fix|improve)|show\s+tips?|como\s+melhorar|c[oó]mo\s+mejorar)\b/i.test(
       clean,
     )
   ) {
@@ -193,10 +201,10 @@ export function detectSeekerActionIntent(text: string): "ASK" | "TIPS" | null {
 
   // ASK intent
   if (
-    /^(ask|yes|yep|yeah|yup|sure|ok|okay|go\s+ahead|please\s+do|do\s+it|send\s+it|sounds\s+good|let'?s\s+do\s+it|yes\s+please)[\s!.,]*$/i.test(
+    /^(ask|yes|yep|yeah|yup|sure|ok|okay|go\s+ahead|please\s+do|do\s+it|send\s+it|sounds\s+good|let'?s\s+do\s+it|yes\s+please|pedir|sim|s[ií]|pode\s+enviar|enviar|por\s+favor)[\s!.,?]*$/i.test(
       clean,
     ) ||
-    /\b(go\s+ahead|send\s+(the\s+)?(request|referral)|request\s+(a\s+)?referral|ask\s+(them|for\s+a\s+referral)|please\s+(ask|send|refer)|refer\s+me)\b/i.test(
+    /\b(go\s+ahead|send\s+(the\s+)?(request|referral)|request\s+(a\s+)?referral|ask\s+(them|for\s+a\s+referral)|please\s+(ask|send|refer)|refer\s+me|pedir\s+indica[cç][aã]o|pedir\s+referencia)\b/i.test(
       clean,
     )
   ) {
@@ -206,14 +214,14 @@ export function detectSeekerActionIntent(text: string): "ASK" | "TIPS" | null {
   return null;
 }
 
-/** Detects natural referrer replies for YES / FLAG / NO. */
+/** Detects natural referrer replies for YES / FLAG / NO (EN / PT-BR / ES). */
 export function detectReferrerDecisionIntent(text: string): "YES" | "FLAG" | "NO" | null {
   const clean = text.trim().toLowerCase();
   if (!clean) return null;
 
   if (
-    /^flag[\s!.,]*$/i.test(clean) ||
-    /\b(flag|pass\s+(to|it\s+to)\s+(my\s+)?recruiter|forward\s+to\s+(my\s+)?recruiter|send\s+to\s+(my\s+)?recruiter)\b/i.test(
+    /^(flag|sinalizar)[\s!.,]*$/i.test(clean) ||
+    /\b(flag|pass\s+(to|it\s+to)\s+(my\s+)?recruiter|forward\s+to\s+(my\s+)?recruiter|send\s+to\s+(my\s+)?recruiter|enviar\s+(ao|para)\s+rh)\b/i.test(
       clean,
     )
   ) {
@@ -221,19 +229,23 @@ export function detectReferrerDecisionIntent(text: string): "YES" | "FLAG" | "NO
   }
 
   if (
-    /^(yes|yep|yeah|yup|sure|happy\s+to\s+refer|i\s+can\s+refer|i'?ll\s+refer(\s+them)?|count\s+me\s+in|yes\s+please)[\s!.,]*$/i.test(
+    /^(yes|yep|yeah|yup|sure|sim|s[ií]|happy\s+to\s+refer|i\s+can\s+refer|i'?ll\s+refer(\s+them)?|count\s+me\s+in|yes\s+please|posso\s+indicar|puedo\s+referir)[\s!.,]*$/i.test(
       clean,
     ) ||
-    /\b(happy\s+to\s+refer|i\s+can\s+refer|i'?ll\s+refer|agree\s+to\s+refer)\b/i.test(clean)
+    /\b(happy\s+to\s+refer|i\s+can\s+refer|i'?ll\s+refer|agree\s+to\s+refer|posso\s+indicar|puedo\s+referir)\b/i.test(
+      clean,
+    )
   ) {
     return "YES";
   }
 
   if (
-    /^(no|nope|decline|pass|not\s+now|not\s+right\s+now|can'?t\s+help|sorry\s+can'?t)[\s!.,]*$/i.test(
+    /^(no|nope|n[aã]o|decline|pass|not\s+now|not\s+right\s+now|can'?t\s+help|sorry\s+can'?t|agora\s+n[aã]o|ahora\s+no)[\s!.,]*$/i.test(
       clean,
     ) ||
-    /\b(can'?t\s+refer|cannot\s+refer|can'?t\s+help|decline\s+this)\b/i.test(clean)
+    /\b(can'?t\s+refer|cannot\s+refer|can'?t\s+help|decline\s+this|n[aã]o\s+posso\s+indicar|no\s+puedo\s+referir)\b/i.test(
+      clean,
+    )
   ) {
     return "NO";
   }

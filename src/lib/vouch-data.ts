@@ -105,6 +105,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.7.1",
+    date: "December 19, 2026",
+    title: "Welcome Tour Modal & Complete EN / PT-BR / ES Website + Text Bot Localization",
+    fromFeedback: true,
+    items: [
+      "Added an interactive Welcome Tour modal on first visit (and a 'Welcome tour' button in the header) with quick shortcuts to the 5-step Guided Walkthrough, Browser Simulator (/try), Why Vouch (/story), Build Changelog (/changelog), and Live Redacted Mirror (/mirror) so visitors and judges can explore every path (iPhone/SMS or browser) effortlessly.",
+      "Completed Brazilian Portuguese (PT-BR) and Spanish (ES) translations across the entire Home experience — including 'Pick your path / Which one are you?' walkthrough steps, hero phone demo, problem stats, Live Activity strip, Trust Promises, Scan-to-Text, FAQ, Pricing cards, Welcome Tour, and Feedback widget.",
+      "Extended PT-BR and ES support through the full iMessage/SMS and /try conversation flow — including onboarding prompts, job fit matches, ASK/PEDIR, TIPS/DICAS/CONSEJOS, YES/SIM/SÍ, FLAG, NO/NÃO, REFER/INDICAR/REFERIR, QUEUE/FILA/COLA, DEMO/TESTE/PRUEBA, side questions, and DELETE/APAGAR/BORRAR.",
+    ],
+  },
+  {
     version: "v0.7",
     date: "December 19, 2026",
     title:

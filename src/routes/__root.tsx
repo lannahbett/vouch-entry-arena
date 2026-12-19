@@ -16,6 +16,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { API } from "../lib/vouch-data";
 import { FeedbackWidget } from "../components/feedback-widget";
 import { SiteHeader, SiteFooter } from "../components/site-chrome";
+import { WelcomeTourModal } from "../components/welcome-tour";
 
 function NotFoundComponent() {
   return (
@@ -184,6 +185,7 @@ function RootComponent() {
           </main>
           <SiteFooter />
           <FeedbackWidget />
+          <WelcomeTourModal />
         </div>
       </I18nProvider>
     </QueryClientProvider>

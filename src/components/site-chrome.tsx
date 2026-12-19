@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { Globe } from "lucide-react";
+import { Compass, Globe } from "lucide-react";
 import { LOCALE_OPTIONS, useI18n, type TranslationKey } from "@/lib/i18n";
+import { getWelcomeTourContent, openWelcomeTour } from "@/lib/i18n-content";
 
 const NAV: {
   to: "/try" | "/refer" | "/employers" | "/companies" | "/pricing";
@@ -52,7 +53,8 @@ function LanguageSwitcher() {
 }
 
 export function SiteHeader() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const tourLabel = getWelcomeTourContent(locale).headerButton;
   return (
     <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3">
@@ -70,6 +72,15 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={openWelcomeTour}
+            className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+          >
+            <Compass className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            <span className="hidden sm:inline">{tourLabel}</span>
+            <span className="sm:hidden">Tour</span>
+          </button>
           <LanguageSwitcher />
           <Link
             to="/try"

@@ -1,4 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import {
+  getFeedbackWidgetCopy,
+  getLiveActivityCopy,
+  getWalkthroughContent,
+  getWelcomeTourContent,
+} from "@/lib/i18n-content";
 import { resetRateLimitForTests } from "@/lib/rate-limit";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
 import {
@@ -320,5 +326,65 @@ describe("v0.7 quality, insider loop fixes, waiting queue & security hardening",
       lastStatus = res.status;
     }
     expect(lastStatus).toBe(429);
+  });
+
+  it("keeps full iMessage / /try conversations localized end-to-end in PT-BR and Spanish", () => {
+    // Brazilian Portuguese end-to-end flow: Olá -> profile -> job link -> PEDIR -> SIM
+    const ptSid = "pt-e2e-flow";
+    const pt1 = processBrainMessage({ sessionId: ptSid, message: "Olá" });
+    expect(pt1.replies[0]).toContain("Vouch");
+    expect(pt1.replies[0]).toContain("nome");
+
+    const pt2 = processBrainMessage({ sessionId: ptSid, message: "Sara, LUMS, Careem" });
+    expect(pt2.replies[0]).toContain("Obrigado, Sara");
+
+    const pt3 = processBrainMessage({
+      sessionId: ptSid,
+      message: "https://careers.acme.com/jobs/123",
+    });
+    expect(pt3.replies[0]).toContain("Pontos fortes");
+    expect(pt3.replies[1]).toContain("Ótima notícia");
+
+    const pt4 = processBrainMessage({ sessionId: ptSid, message: "PEDIR" });
+    expect(pt4.stage).toBe("sent");
+    expect(pt4.replies[0]).toContain("Seu pedido de indicação foi enviado");
+
+    const pt5 = processBrainMessage({ sessionId: ptSid, message: "SIM", role: "referrer" });
+    expect(pt5.stage).toBe("referred");
+    expect(pt5.replies[0]).toContain("Obrigado por ajudar");
+    expect(pt5.replies[1]).toContain("aceitou indicar você");
+
+    // Spanish end-to-end flow: Hola -> profile -> job link -> PEDIR -> SÍ
+    const esSid = "es-e2e-flow";
+    const es1 = processBrainMessage({ sessionId: esSid, message: "Hola" });
+    expect(es1.replies[0]).toContain("nombre");
+
+    const es2 = processBrainMessage({ sessionId: esSid, message: "Sara, LUMS, Careem" });
+    expect(es2.replies[0]).toContain("Gracias, Sara");
+
+    const es3 = processBrainMessage({
+      sessionId: esSid,
+      message: "https://careers.acme.com/jobs/123",
+    });
+    expect(es3.replies[0]).toContain("Puntos fuertes");
+    expect(es3.replies[1]).toContain("Excelente noticia");
+
+    const es4 = processBrainMessage({ sessionId: esSid, message: "PEDIR" });
+    expect(es4.stage).toBe("sent");
+    expect(es4.replies[0]).toContain("Tu solicitud de referencia fue enviada");
+
+    const es5 = processBrainMessage({ sessionId: esSid, message: "SÍ", role: "referrer" });
+    expect(es5.stage).toBe("referred");
+    expect(es5.replies[0]).toContain("Gracias por ayudar");
+  });
+
+  it("provides complete localized UI copy for Welcome Tour, Walkthrough, Live Activity, and Feedback", () => {
+    expect(getWelcomeTourContent("pt-BR").title).toContain("Boas-vindas");
+    expect(getWelcomeTourContent("es").steps.length).toBe(5);
+    expect(getWalkthroughContent("pt-BR").heading).toBe("Quem é você?");
+    expect(getWalkthroughContent("es").heading).toBe("¿Cuál es tu perfil?");
+    expect(getLiveActivityCopy("pt-BR").uniqueVisitors).toBe("Visitantes únicos");
+    expect(getFeedbackWidgetCopy("pt-BR").trigger).toBe("Enviar feedback");
+    expect(getFeedbackWidgetCopy("es").trigger).toBe("Enviar comentarios");
   });
 });

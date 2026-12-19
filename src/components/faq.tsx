@@ -1,3 +1,5 @@
+import { useI18n } from "@/lib/i18n";
+import { getLocalizedFaq } from "@/lib/i18n-content";
 import { FAQ, type FaqGroup } from "@/lib/vouch-data";
 
 /** Expandable questions. Pass `groups` to show only some sections, `showTitles` for section headings. */
@@ -8,7 +10,9 @@ export function Faq({
   groups?: FaqGroup["id"][];
   showTitles?: boolean;
 }) {
-  const list = groups ? FAQ.filter((g) => groups.includes(g.id)) : FAQ;
+  const { locale } = useI18n();
+  const localized = getLocalizedFaq(locale, FAQ);
+  const list = groups ? localized.filter((g) => groups.includes(g.id)) : localized;
   return (
     <div className="space-y-10">
       {list.map((g) => (

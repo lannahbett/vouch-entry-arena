@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Globe, MessageSquareText, ShieldCheck, Users } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { getLiveActivityCopy } from "@/lib/i18n-content";
 import { API } from "@/lib/vouch-data";
 
 type MetricsPayload = {
@@ -30,6 +32,9 @@ async function fetchLiveMetrics(): Promise<MetricsPayload["metrics"] | null> {
 }
 
 export function LiveActivityStrip({ className = "" }: { className?: string }) {
+  const { locale } = useI18n();
+  const copy = getLiveActivityCopy(locale);
+
   const { data } = useQuery({
     queryKey: ["live-metrics"],
     queryFn: fetchLiveMetrics,
@@ -46,27 +51,25 @@ export function LiveActivityStrip({ className = "" }: { className?: string }) {
 
   return (
     <section
-      aria-label="Live Vouch activity"
+      aria-label={copy.heading}
       className={`rounded-3xl border bg-card p-6 shadow-soft ${className}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
             <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
-            Live on Vouch
+            {copy.badge}
           </span>
-          <h2 className="font-display text-lg font-semibold">Real people using Vouch</h2>
+          <h2 className="font-display text-lg font-semibold">{copy.heading}</h2>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Live counts from real users — zero personal data stored.
-        </p>
+        <p className="text-xs text-muted-foreground">{copy.privacyNote}</p>
       </div>
 
       <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl bg-secondary/70 p-4">
           <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Globe className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            Unique visitors
+            {copy.uniqueVisitors}
           </dt>
           <dd className="mt-1 font-display text-3xl font-semibold text-foreground">
             {data ? uniqueVisitors : "—"}
@@ -76,7 +79,7 @@ export function LiveActivityStrip({ className = "" }: { className?: string }) {
         <div className="rounded-2xl bg-secondary/70 p-4">
           <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            Verified insiders
+            {copy.verifiedInsiders}
           </dt>
           <dd className="mt-1 font-display text-3xl font-semibold text-foreground">
             {data ? verifiedReferrers : "—"}
@@ -86,7 +89,7 @@ export function LiveActivityStrip({ className = "" }: { className?: string }) {
         <div className="rounded-2xl bg-secondary/70 p-4">
           <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Users className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            Seekers onboarded
+            {copy.seekersOnboarded}
           </dt>
           <dd className="mt-1 font-display text-3xl font-semibold text-foreground">
             {data ? seekersOnboarded : "—"}
@@ -96,7 +99,7 @@ export function LiveActivityStrip({ className = "" }: { className?: string }) {
         <div className="rounded-2xl bg-secondary/70 p-4">
           <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <MessageSquareText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            Referral requests
+            {copy.referralRequests}
           </dt>
           <dd className="mt-1 font-display text-3xl font-semibold text-foreground">
             {data ? requestsSent : "—"}
@@ -107,7 +110,7 @@ export function LiveActivityStrip({ className = "" }: { className?: string }) {
       {countries.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
           <span className="font-medium text-muted-foreground">
-            Visitors from {countries.length} {countries.length === 1 ? "country" : "countries"}:
+            {copy.visitorsFrom(countries.length)}
           </span>
           {countries.slice(0, 8).map((c) => (
             <span

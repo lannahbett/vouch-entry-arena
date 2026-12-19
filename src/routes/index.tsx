@@ -7,14 +7,8 @@ import { LiveActivityStrip } from "@/components/live-activity-strip";
 import { TrustPromises } from "@/components/trust-promises";
 import { Faq } from "@/components/faq";
 import { useI18n } from "@/lib/i18n";
-import {
-  SITE,
-  smsStartHref,
-  SAMPLE_COMPANIES,
-  REAL_COMPANIES,
-  PROBLEM_STATS,
-  type Turn,
-} from "@/lib/vouch-data";
+import { getHomeDemoTurns, getProblemStats } from "@/lib/i18n-content";
+import { SITE, smsStartHref, SAMPLE_COMPANIES, REAL_COMPANIES } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -37,16 +31,6 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-const DEMO: Turn[] = [
-  { from: "seeker", text: "https://careers.acme.com/jobs/123" },
-  {
-    from: "vouch",
-    text: "Product Designer at Acme.\nYour estimated fit: 82%\n\nWe found a verified Acme employee who also studied at LUMS. Reply ASK to request a referral.",
-  },
-  { from: "seeker", text: "ASK" },
-  { from: "vouch", text: "Great news! 🎉 Your Acme connection has agreed to refer you." },
-];
-
 function StartButton({ big, label }: { big?: boolean; label: string }) {
   return (
     <a
@@ -59,7 +43,10 @@ function StartButton({ big, label }: { big?: boolean; label: string }) {
 }
 
 function Index() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const demoTurns = getHomeDemoTurns(locale);
+  const problemStats = getProblemStats(locale);
+  const exampleChipLabel = locale === "pt-BR" ? "exemplo" : locale === "es" ? "ejemplo" : "example";
   return (
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 md:grid-cols-[1.1fr_1fr] md:py-24">
@@ -94,8 +81,8 @@ function Index() {
         </div>
         <PhoneFrame>
           <div className="space-y-2 p-4">
-            {DEMO.map((t, i) => (
-              <Bubble key={i} turn={t} />
+            {demoTurns.map((turn, i) => (
+              <Bubble key={i} turn={turn} />
             ))}
           </div>
         </PhoneFrame>
@@ -113,7 +100,7 @@ function Index() {
         <h2 className="font-display text-3xl font-semibold md:text-4xl">{t("home.whyTitle")}</h2>
         <p className="mt-2 max-w-2xl text-muted-foreground">{t("home.whySubtitle")}</p>
         <dl className="mt-8 grid gap-4 md:grid-cols-3">
-          {PROBLEM_STATS.map((s) => (
+          {problemStats.map((s) => (
             <div key={s.value} className="rounded-3xl border bg-card p-6">
               <dt className="font-display text-5xl font-semibold text-primary">{s.value}</dt>
               <dd className="mt-2 text-sm text-muted-foreground">{s.label}</dd>
@@ -153,7 +140,7 @@ function Index() {
               className="inline-flex items-center gap-2 rounded-full border bg-card px-5 py-2.5 font-display text-lg text-muted-foreground"
             >
               {c.name}
-              <span className="font-sans text-xs">example</span>
+              <span className="font-sans text-xs">{exampleChipLabel}</span>
             </span>
           ))}
         </div>

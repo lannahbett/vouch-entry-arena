@@ -6,6 +6,25 @@
  * Cloudflare Workers (Nitro), Vite dev, and Vitest.
  */
 
+import {
+  botAskReminderReply,
+  botAskSentReply,
+  botDeleteReply,
+  botEmptyPrompt,
+  botIdleFallback,
+  botInvalidJobPrompt,
+  botJobFitLine,
+  botJobMatchedReplies,
+  botJobNoInsiderReply,
+  botMissingOnboarding,
+  botNoPendingReferrerReply,
+  botRecruiterPilotReply,
+  botReferrerSignupPitch,
+  botReportReply,
+  botSeekerSwitchReply,
+  botSideQuestion,
+  botSimDecisionReplies,
+} from "./bot-i18n";
 import { createShareableFitCard, resetFitCardsForTests } from "./fit-cards";
 import {
   analyzeFitDeterministically,
@@ -1100,55 +1119,17 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   };
 
   if (!text) {
-    return finish(["Please send a message or text START to begin."]);
+    return finish([botEmptyPrompt(activeLocale)]);
   }
 
   function buildSideQuestionAnswer(kind: SideQuestionKind, stage: BrainStage): string {
-    const stageHint =
-      stage === "onboarding"
-        ? "Whenever you're ready, share your name, last school, and most recent employer."
-        : stage === "awaiting_job" || stage === "awaiting_paste"
-          ? "Send a job link (or paste the role and company) whenever you're ready."
-          : stage === "awaiting_ask"
-            ? "Reply ASK (or 'go ahead') to send the referral request, or TIPS for fit advice."
-            : stage === "sent"
-              ? "Your referral request is still active — I'll text you as soon as your connection replies."
-              : "Send Hi or START (or paste a job link) whenever you'd like to begin.";
-
-    if (kind === "free") {
-      return `Yes — referrals on Vouch are always 100% free for job seekers, and we never pay referrers. Companies pay for the platform.\n\n${stageHint}`;
-    }
-    if (kind === "privacy") {
-      return `Your name, phone number, and CV stay completely private until a verified employee replies YES.\n\n${stageHint}`;
-    }
-    if (kind === "companies") {
-      const liveNames = getVerifiedConnectorCompanies().map((c) => c.name);
-      const names = liveNames.length > 0 ? liveNames : SAMPLE_COMPANIES.map((c) => c.name);
-      return `Current connector companies: ${names.join(", ")}. See the full list at ${PUBLIC_ORIGIN}/companies.\n\n${stageHint}`;
-    }
-    return `Text me your name, last school, and most recent employer, then send a job link. I check your fit and match you with a verified employee who shares your background.\n\n${stageHint}`;
+    const liveNames = getVerifiedConnectorCompanies().map((c) => c.name);
+    const names = liveNames.length > 0 ? liveNames : SAMPLE_COMPANIES.map((c) => c.name);
+    return botSideQuestion(activeLocale, kind, stage, names, PUBLIC_ORIGIN);
   }
 
   function buildMissingOnboardingPrompt(partial: PartialProfile): string {
-    if (partial.name && partial.school && !partial.employer) {
-      return `Got it — ${partial.name} from ${partial.school}. What's your most recent employer? (Reply "student" if you're a recent grad.)`;
-    }
-    if (partial.name && !partial.school && partial.employer) {
-      return `Thanks, ${partial.name} (${partial.employer}). Where did you last study?`;
-    }
-    if (!partial.name && partial.school && partial.employer) {
-      return `Got ${partial.school} and ${partial.employer}! What's your name?`;
-    }
-    if (partial.name && !partial.school && !partial.employer) {
-      return `Nice to meet you, ${partial.name}! Where did you last study, and what's your most recent employer?`;
-    }
-    if (!partial.name && partial.school && !partial.employer) {
-      return `Got ${partial.school}! What's your name and most recent employer?`;
-    }
-    if (!partial.name && !partial.school && partial.employer) {
-      return `Got ${partial.employer}! What's your name and where did you last study?`;
-    }
-    return "Tell me your name, the last place you studied, and your most recent employer — in one line or separate texts (for example: Sara, LUMS, Careem).";
+    return botMissingOnboarding(activeLocale, partial);
   }
 
   function evaluateJobInput(
@@ -1215,10 +1196,10 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       session.job = evaluation;
       session.fitCardPending = true;
 
-      const fitSummaryLine =
-        evaluation.fitReport && evaluation.fitReport.score !== null
-          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved CV/skills)`
-          : `Initial match check — attach your CV (PDF) here, upload at /try or /profile, or text "SKILLS: ..." for a real AI CV review & fit score.`;
+      const fitSummaryLine = botJobFitLine(
+        activeLocale,
+        evaluation.fitReport ? evaluation.fitReport.score : null,
+      );
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
@@ -1237,20 +1218,26 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           gaps: evaluation.gaps,
         });
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nHow matching works: Vouch connects you with verified insiders who share your school or a past employer. No verified insider at ${evaluation.company} matches your background yet — reply TIPS (or attach your PDF CV) for your personal CV review & rewrite, we'll text you if an insider joins, or browse active companies at /companies.`,
+          botJobNoInsiderReply({
+            locale: activeLocale,
+            title: evaluation.title,
+            company: evaluation.company,
+            fitSummaryLine,
+          }),
         ];
       }
 
       session.stage = "awaiting_ask";
-      const matchReason =
-        evaluation.matchedBy === "school"
-          ? `also studied at ${evaluation.matchedValue}`
-          : `also worked at ${evaluation.matchedValue}`;
-
-      return [
-        `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to send them an anonymous referral request (your contact details stay hidden until they say YES), or attach your PDF CV / reply TIPS for a full CV review first.`,
-      ];
+      return botJobMatchedReplies({
+        locale: activeLocale,
+        title: evaluation.title,
+        company: evaluation.company,
+        fitSummaryLine,
+        strengths: evaluation.strengths,
+        gaps: evaluation.gaps,
+        matchedBy: evaluation.matchedBy,
+        matchedValue: evaluation.matchedValue ?? profile.school,
+      });
     }
 
     // Paste-the-description fallback (lenient while in awaiting_paste so pasted role+company+description is always accepted)
@@ -1275,10 +1262,10 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       session.job = evaluation;
       session.fitCardPending = true;
 
-      const fitSummaryLine =
-        evaluation.fitReport && evaluation.fitReport.score !== null
-          ? `Your fit score: ${evaluation.fitReport.score}% (based on your saved CV/skills)`
-          : `Initial match check — attach your CV (PDF) here, upload at /try or /profile, or text "SKILLS: ..." for a real AI CV review & fit score.`;
+      const fitSummaryLine = botJobFitLine(
+        activeLocale,
+        evaluation.fitReport ? evaluation.fitReport.score : null,
+      );
 
       if (!evaluation.matchedBy) {
         session.stage = "awaiting_job";
@@ -1297,25 +1284,29 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           gaps: evaluation.gaps,
         });
         return [
-          `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nHow matching works: Vouch connects you with verified insiders who share your school or a past employer. No verified insider at ${evaluation.company} matches your background yet — reply TIPS (or attach your PDF CV) for your personal CV review & rewrite, or browse active companies at /companies.`,
+          botJobNoInsiderReply({
+            locale: activeLocale,
+            title: evaluation.title,
+            company: evaluation.company,
+            fitSummaryLine,
+          }),
         ];
       }
 
       session.stage = "awaiting_ask";
-      const matchReason =
-        evaluation.matchedBy === "school"
-          ? `also studied at ${evaluation.matchedValue}`
-          : `also worked at ${evaluation.matchedValue}`;
-
-      return [
-        `${evaluation.title} at ${evaluation.company}.\n\n${fitSummaryLine}\n\nStrong matches:\n• ${evaluation.strengths[0]}\n• ${evaluation.strengths[1]}\n\nAreas to improve:\n• ${evaluation.gaps[0]}`,
-        `Good news! We found a verified ${evaluation.company} employee who ${matchReason}.\n\nReply ASK (or "go ahead") to send them an anonymous referral request (your contact details stay hidden until they say YES), or attach your PDF CV / reply TIPS for a full CV review first.`,
-      ];
+      return botJobMatchedReplies({
+        locale: activeLocale,
+        title: evaluation.title,
+        company: evaluation.company,
+        fitSummaryLine,
+        strengths: evaluation.strengths,
+        gaps: evaluation.gaps,
+        matchedBy: evaluation.matchedBy,
+        matchedValue: evaluation.matchedValue ?? profile.school,
+      });
     }
 
-    return [
-      "That doesn't look like a job link. Send a link starting with https://, or paste the role and company (for example: Product Designer at Acme — Figma, UX research).",
-    ];
+    return [botInvalidJobPrompt(activeLocale)];
   }
 
   const earlyRoleIntent = detectRoleIntent(text);
@@ -1475,12 +1466,10 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
   if (cmd === "REPORT" || isSuspiciousPaymentMessage(text)) {
     session.reported = true;
     delete session.fitCardPending;
-    return finish([
-      "Thanks for telling us. Referrals on Vouch are always free — never pay anyone for a referral. We have flagged this for review, and you can reply REPORT anytime to restrict a suspicious account.",
-    ]);
+    return finish([botReportReply(activeLocale)]);
   }
 
-  if (cmd === "DELETE") {
+  if (cmd === "DELETE" || cmd === "APAGAR" || cmd === "BORRAR") {
     delete session.profile;
     delete session.partialProfile;
     delete session.pendingJobText;
@@ -1496,11 +1485,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     if (req.seekerPhone) deleteSeekerProfile(req.seekerPhone);
     deleteWaitingSeekersBySessionOrPhone(sessionId, req.seekerPhone);
     const deletedReferrer = req.seekerPhone ? deleteReferrerByPhone(req.seekerPhone) : false;
-    return finish([
-      deletedReferrer
-        ? "Done. Your Vouch profile, CV, referrer registration, and conversation data have been permanently deleted. Text START anytime if you want to begin again."
-        : "Done. Your Vouch profile, CV, and conversation data have been deleted. Text START anytime if you want to begin again.",
-    ]);
+    return finish([botDeleteReply(activeLocale, deletedReferrer)]);
   }
 
   function parseBareSkillsList(raw: string): { skills: string[]; raw: string } | null {
@@ -1646,6 +1631,8 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     cmd === "DEMO" ||
     cmd === "SAMPLE" ||
     cmd === "PRACTICE" ||
+    cmd === "TESTE" ||
+    cmd === "PRUEBA" ||
     /\b(try\s+a\s+demo|practice\s+referral|sample\s+candidate|test\s+referral)\b/i.test(text)
   ) {
     session.activeRole = "referrer";
@@ -1660,7 +1647,9 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     cmd === "WAITING" ||
     cmd === "MATCHES" ||
     cmd === "STATUS" ||
-    /\b(how\s+do\s+i\s+refer|how\s+to\s+refer|who\s+can\s+i\s+refer|any\s+candidates|waiting\s+candidates|see\s+candidates|check\s+queue|refer\s+people\s+already)\b/i.test(
+    cmd === "FILA" ||
+    cmd === "COLA" ||
+    /\b(how\s+do\s+i\s+refer|how\s+to\s+refer|who\s+can\s+i\s+refer|any\s+candidates|waiting\s+candidates|see\s+candidates|check\s+queue|refer\s+people\s+already|como\s+indicar|c[oó]mo\s+referir)\b/i.test(
       text,
     )
   ) {
@@ -1682,9 +1671,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     if (anyReferrer && !anyReferrer.verified) {
       return finish([buildPendingReferrerStatus(anyReferrer)]);
     }
-    return finish([
-      `Awesome — keep 100% of your company's official referral bonus ($1k–$5k+) on your terms! Sign up once at ${PUBLIC_ORIGIN}/refer with your work email (permanently deleted after 1 code) or LinkedIn.\n\nHow it works: Vouch automatically texts you when a vetted candidate matches your company — you don't need to search. Just reply YES (submit via your company portal), FLAG (pass anonymously to Talent Sourcing), or NO.\n\nReply DEMO to preview a sample candidate card right now, or SEEK to look for a job yourself. (In-house Talent Sourcer or HR? Text HIRE or visit ${PUBLIC_ORIGIN}/employers.)`,
-    ]);
+    return finish([botReferrerSignupPitch(activeLocale, PUBLIC_ORIGIN)]);
   }
 
   if (roleIntent === "recruiter") {
@@ -1692,9 +1679,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     session.stage = "pilot_intake";
     delete session.optedOut;
     delete session.awaitingFeedback;
-    return finish([
-      "Welcome to the Vouch Founding Partner Pilot ($49 one-time, runs until Mar 31, 2027) for in-house Talent Sourcers & hiring teams. Reply with your company name and work email to receive anonymized, AI-vetted & employee-FLAGged candidate shortlists.",
-    ]);
+    return finish([botRecruiterPilotReply(activeLocale)]);
   }
 
   if (roleIntent === "seeker") {
@@ -1703,15 +1688,11 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     delete session.awaitingFeedback;
     if (session.profile) {
       session.stage = "awaiting_job";
-      return finish([
-        `Switched to job seeker mode, ${session.profile.name}! Your profile (${session.profile.school}, ${session.profile.employer}) is still saved. Send me a job link whenever you're ready.`,
-      ]);
+      return finish([botSeekerSwitchReply(activeLocale, session.profile)]);
     }
     session.stage = "onboarding";
     delete session.partialProfile;
-    return finish([
-      "Switched to job seeker mode! First, what's your name, the last place you studied, and your most recent employer?",
-    ]);
+    return finish([botSeekerSwitchReply(activeLocale)]);
   }
 
   // Referrer commands (YES / FLAG / NO — exact or natural phrasing) when a referral request is pending
@@ -1737,44 +1718,26 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
     }
 
     if (session.stage !== "sent" || !session.job || !session.profile) {
-      return finish([
-        "There is no active candidate request waiting for your reply yet — YES, FLAG, and NO answer a candidate card after Vouch sends one.\n\n• Reply QUEUE to check waiting candidates at your company\n• Reply DEMO to practice with a sample candidate card right now\n• Reply SEEK if you're looking for a job yourself",
-      ]);
+      return finish([botNoPendingReferrerReply(activeLocale)]);
     }
 
     const company = session.job.company;
     if (referrerIntent === "YES") {
       session.stage = "referred";
       session.referralStatus = "approved";
-      const referrerReply = [
-        "Thank you for helping! 🎉",
-        "",
-        `Here are ${session.profile.name}'s details and CV through a secure link (sample preview).`,
-        `Please submit the candidate through ${company}'s official referral portal so your company's referral policy and bonus process are respected.`,
-        "",
-        "You have earned a Connector badge!",
-      ].join("\n");
-      const seekerNotification = `Great news! 🎉 Your ${company} connection has agreed to refer you.\n\nYour next step is to follow up through ${company}'s application process.`;
-      return finish([referrerReply, seekerNotification], { seekerNotification });
-    }
-
-    if (referrerIntent === "FLAG") {
+    } else if (referrerIntent === "FLAG") {
       session.stage = "flagged";
       session.referralStatus = "flagged";
-      const referrerReply = [
-        "Thanks! Here is a secure anonymized Fit Card link you can forward to your Talent Sourcing team (zero personal endorsement made): https://vouch.app/summary/sample-private",
-        "It shows the candidate's summary and fit — never their contact details or CV. Your Talent Sourcer can reach out through Vouch.",
-      ].join("\n\n");
-      const seekerNotification = `Update: Your anonymized profile summary was passed to ${company}'s Talent Sourcing team. Your contact details remain private.`;
-      return finish([referrerReply, seekerNotification], { seekerNotification });
+    } else {
+      session.stage = "declined";
+      session.referralStatus = "declined";
     }
-
-    // referrerIntent === "NO"
-    session.stage = "declined";
-    session.referralStatus = "declined";
-    const referrerReply =
-      "No problem — thanks for letting us know. We'll update the candidate politely.";
-    const seekerNotification = `Your ${company} connection can't help with this role right now. Send another job link or check /companies for more connector companies.`;
+    const { referrerReply, seekerNotification } = botSimDecisionReplies({
+      locale: activeLocale,
+      decision: referrerIntent,
+      seekerName: session.profile.name,
+      company,
+    });
     return finish([referrerReply, seekerNotification], { seekerNotification });
   }
 
@@ -1875,9 +1838,7 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
         return finish([localizedGreeting(activeLocale)]);
       }
 
-      return finish([
-        "Hi! Text START (or SEEK for a job, REFER to help others, HIRE for the employer pilot) to begin. 🙂",
-      ]);
+      return finish([botIdleFallback(activeLocale)]);
     }
 
     case "pilot_intake": {
@@ -2041,23 +2002,12 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
           };
         }
 
-        const simSuffix =
-          isLinq || realReferrerDispatch
-            ? ""
-            : " (In this simulation, you can also test the referrer's side by replying YES, FLAG, or NO.)";
-        return finish(
-          [
-            `Done! ✅ Your referral request has been sent.\n\nYour contact details and CV remain private until the employee agrees.\n\nI'll notify you when they respond.${simSuffix}`,
-          ],
-          {
-            referrerPreview,
-            ...(realReferrerDispatch ? { realReferrerDispatch } : {}),
-          },
-        );
+        return finish([botAskSentReply(activeLocale, Boolean(isLinq || realReferrerDispatch))], {
+          referrerPreview,
+          ...(realReferrerDispatch ? { realReferrerDispatch } : {}),
+        });
       }
-      return finish([
-        'Reply ASK (or "go ahead") to request the referral, or TIPS to improve your fit first.',
-      ]);
+      return finish([botAskReminderReply(activeLocale)]);
     }
 
     case "sent":
