@@ -17,6 +17,7 @@ import {
   botJobMatchedReplies,
   botJobNoInsiderReply,
   botMissingOnboarding,
+  botNeedJobBeforeAction,
   botNoPendingReferrerReply,
   botRecruiterPilotReply,
   botReferrerSignupPitch,
@@ -1894,7 +1895,8 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
       };
 
       // Allow TIPS (exact or natural) if a previous job was already evaluated (e.g. no-connection flow)
-      if (detectSeekerActionIntent(text) === "TIPS" && session.job) {
+      const awaitingAction = detectSeekerActionIntent(text);
+      if (awaitingAction === "TIPS" && session.job) {
         const stored = getSeekerProfile(seekerProfileKey) ?? getSeekerProfile(sessionId);
         const creditUse = consumeProFitCredit(seekerProfileKey);
         const report = analyzeFitDeterministically({
@@ -1923,6 +1925,10 @@ export function processBrainMessage(req: BrainRequest): BrainResponse {
             proCredits: creditUse.creditsRemaining,
           },
         );
+      }
+
+      if ((awaitingAction === "ASK" || awaitingAction === "TIPS") && !session.job) {
+        return finish([botNeedJobBeforeAction(activeLocale)]);
       }
 
       return finish(evaluateJobInput(session, profile, text, req));

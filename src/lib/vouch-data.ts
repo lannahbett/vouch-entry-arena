@@ -105,6 +105,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v0.7.2",
+    date: "December 20, 2026",
+    title:
+      "Feedback-Driven Simulator Fixes: Instant Sample Link, No-Reply / No-Match Answers & Clean /try Landing",
+    fromFeedback: true,
+    items: [
+      "Fixed the built-in simulator demo URL (https://careers.acme.com/jobs/123) resolving cleanly without failing on live network fetch, and made tapping ASK/TIPS before sending a job link return a clear prompt instead of 'That doesn't look like a job link.'",
+      "Added reassuring conversational answers for 'What happens if no insider replies?' (48h automatic follow-up, next-insider check, and Shareable Fit Card) and 'What if there is no match for my company?' (AI Fit Report, waiting queue alert, and /companies) in EN, PT-BR, and ES — even while an ASK request is active.",
+      "Improved /try navigation: now scrolls cleanly to top and opens directly into the Browser Simulator view instead of repeating the homepage 'Which one are you?' banner.",
+    ],
+  },
+  {
     version: "v0.7.1",
     date: "December 19, 2026",
     title: "Welcome Tour Modal & Complete EN / PT-BR / ES Website + Text Bot Localization",

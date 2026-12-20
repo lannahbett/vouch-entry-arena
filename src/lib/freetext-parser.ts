@@ -9,7 +9,7 @@ export type PartialProfile = {
   employer?: string;
 };
 
-export type SideQuestionKind = "free" | "privacy" | "companies" | "how";
+export type SideQuestionKind = "free" | "privacy" | "companies" | "how" | "no_reply" | "no_match";
 
 export type RoleIntent = "seeker" | "referrer" | "recruiter";
 
@@ -161,6 +161,24 @@ export function detectSideQuestion(text: string): SideQuestionKind | null {
     )
   ) {
     return "privacy";
+  }
+
+  // What if no insider replies / timeout / reminder? (EN / PT-BR / ES)
+  if (
+    /\b(no\s+(one|body|insider|referrer)\s+(replies|responds|answers)|if\s+(they|someone|the\s+insider)\s+(don'?t|doesn'?t)\s+(reply|respond|answer)|what\s+if\s+no\s+reply|no\s+response|timeout|how\s+long\s+(does\s+it\s+take|until\s+they\s+reply)|se\s+ningu[eé]m\s+responder|si\s+nadie\s+responde)\b/i.test(
+      clean,
+    )
+  ) {
+    return "no_reply";
+  }
+
+  // What if there is no match / no insider for my company? (EN / PT-BR / ES)
+  if (
+    /\b(no\s+match(\s+for\s+my\s+company)?|if\s+there('?s|\s+is)\s+no\s+(match|insider|referrer)|company\s+(isn'?t|is\s+not)\s+(listed|there|on\s+vouch)|no\s+insider\s+(at|for)\s+my\s+company|sem\s+colaborador|n[aã]o\s+tiver\s+ningu[eé]m|no\s+hay\s+coincidencia|no\s+hay\s+empleado)\b/i.test(
+      clean,
+    )
+  ) {
+    return "no_match";
   }
 
   // Connector companies list (EN / PT-BR / ES)

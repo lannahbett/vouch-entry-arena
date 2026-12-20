@@ -5,6 +5,7 @@ import {
   getWalkthroughContent,
   getWelcomeTourContent,
 } from "@/lib/i18n-content";
+import { resolveJobMetadataFromUrl } from "@/lib/job-resolver";
 import { resetRateLimitForTests } from "@/lib/rate-limit";
 import { processBrainMessage, resetEngineStateForTests } from "@/lib/vouch-engine";
 import {
@@ -386,5 +387,49 @@ describe("v0.7 quality, insider loop fixes, waiting queue & security hardening",
     expect(getLiveActivityCopy("pt-BR").uniqueVisitors).toBe("Visitantes únicos");
     expect(getFeedbackWidgetCopy("pt-BR").trigger).toBe("Enviar feedback");
     expect(getFeedbackWidgetCopy("es").trigger).toBe("Enviar comentarios");
+  });
+
+  it("v0.7.2: resolves built-in Acme demo link without live fetch, guides ASK/TIPS before job, and answers no-reply/no-match after ASK", async () => {
+    const meta = await resolveJobMetadataFromUrl("https://careers.acme.com/jobs/123");
+    expect(meta.title).toBe("Product Designer");
+    expect(meta.company).toBe("Acme");
+    expect(meta.notFound).toBeUndefined();
+
+    const sid = "v072-feedback-fixes";
+    processBrainMessage({ sessionId: sid, message: "START" });
+    processBrainMessage({ sessionId: sid, message: "Sara, LUMS, Careem" });
+
+    // Tapping ASK before sending a job link gives clear guidance (not "That doesn't look like a job link")
+    const earlyAsk = processBrainMessage({ sessionId: sid, message: "ASK" });
+    expect(earlyAsk.replies[0]).not.toContain("That doesn't look like a job link");
+    expect(earlyAsk.replies[0]).toContain("Send a job link");
+
+    // Now send demo job link and ASK
+    processBrainMessage({
+      sessionId: sid,
+      message: "https://careers.acme.com/jobs/123",
+      ...(meta.title ? { resolvedJobTitle: meta.title } : {}),
+      ...(meta.company ? { resolvedJobCompany: meta.company } : {}),
+    });
+    const sent = processBrainMessage({ sessionId: sid, message: "ASK" });
+    expect(sent.stage).toBe("sent");
+
+    // Asking "what happens if no insider replies?" stays in stage "sent" and explains 48h follow-up
+    const noReply = processBrainMessage({
+      sessionId: sid,
+      message: "what happens if no insider replies?",
+    });
+    expect(noReply.stage).toBe("sent");
+    expect(noReply.replies[0]).toContain("48 hours");
+    expect(noReply.replies[0]).toContain("reminder");
+
+    // Asking "What if there is no match for my company?" explains Fit Card + waiting queue + /companies
+    const noMatch = processBrainMessage({
+      sessionId: sid,
+      message: "What if there is no match for my company?",
+    });
+    expect(noMatch.stage).toBe("sent");
+    expect(noMatch.replies[0]).toContain("waiting queue");
+    expect(noMatch.replies[0]).toContain("/companies");
   });
 });

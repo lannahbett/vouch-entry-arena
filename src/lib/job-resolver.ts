@@ -372,6 +372,19 @@ export async function resolveJobMetadataFromUrl(
   }
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  // Built-in interactive simulator demo link (never fails on live network fetch; still honors injected test fetchImpl)
+  if (
+    !deps?.fetchImpl &&
+    host === "careers.acme.com" &&
+    /^\/jobs\/123\/?$/i.test(parsed.pathname)
+  ) {
+    return {
+      title: "Product Designer",
+      company: "Acme",
+      canonicalUrl: "https://careers.acme.com/jobs/123",
+    };
+  }
+
   if (!isAllowedJobHost(host)) {
     return {};
   }

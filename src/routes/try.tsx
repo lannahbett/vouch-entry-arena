@@ -95,6 +95,10 @@ function TryPage() {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });
   }, [turns]);
 
@@ -221,18 +225,30 @@ function TryPage() {
 
   return (
     <>
-      <nav aria-label="Choose who you are" className="mx-auto max-w-6xl px-5 pt-8">
-        <p className="text-sm font-medium text-muted-foreground">Which one are you?</p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          {WALKTHROUGH.map((t) => (
+      <nav
+        aria-label="Simulator role view"
+        className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 pt-6"
+      >
+        <p className="text-xs font-semibold uppercase tracking-widest text-accent">
+          {t("try.eyebrow")} ·{" "}
+          <span className="text-muted-foreground">
+            {locale === "pt-BR"
+              ? "Escolha a visão"
+              : locale === "es"
+                ? "Elige la vista"
+                : "Choose view"}
+          </span>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {WALKTHROUGH.map((item) => (
             <Link
-              key={t.id}
+              key={item.id}
               to="/try"
-              search={t.id === "seeker" ? {} : { role: t.id }}
-              aria-current={t.id === role ? "page" : undefined}
-              className={`rounded-full border-2 px-4 py-2.5 text-center text-sm font-semibold transition-colors ${t.id === role ? "border-primary bg-primary text-primary-foreground" : "border-primary/20 bg-card hover:bg-muted"}`}
+              search={item.id === "seeker" ? {} : { role: item.id }}
+              aria-current={item.id === role ? "page" : undefined}
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${item.id === role ? "border-primary bg-primary text-primary-foreground" : "border-primary/20 bg-card hover:bg-muted"}`}
             >
-              {t.label}
+              {item.label}
             </Link>
           ))}
         </div>

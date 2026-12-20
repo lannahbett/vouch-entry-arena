@@ -116,6 +116,12 @@ export function botSideQuestion(
     if (kind === "companies") {
       return `Empresas ativas agora: ${companyNames.join(", ")}. Veja a lista completa em ${publicOrigin}/companies.\n\n${hint}`;
     }
+    if (kind === "no_reply") {
+      return `Se um colaborador não responder em até 48 horas, a Vouch envia um lembrete gentil e verifica se há outro colaborador verificado na empresa — além de liberar seu Cartão de Fit anônimo para enviar direto ao time de Talent Sourcing. Você nunca fica no escuro.\n\n${hint}`;
+    }
+    if (kind === "no_match") {
+      return `Se ainda não houver colaborador verificado na empresa com vínculo em comum, a Vouch ainda gera seu Relatório de Fit por IA + Cartão Compartilhável anônimo, coloca você na fila de espera da empresa (avisamos assim que alguém entrar) e mostra empresas ativas em ${publicOrigin}/companies.\n\n${hint}`;
+    }
     return `Envie seu nome, última faculdade e última empresa, e depois o link da vaga. Eu avalio seu fit e encontro um colaborador verificado com vínculo em comum.\n\n${hint}`;
   }
 
@@ -138,6 +144,12 @@ export function botSideQuestion(
     }
     if (kind === "companies") {
       return `Empresas activas ahora: ${companyNames.join(", ")}. Mira la lista completa en ${publicOrigin}/companies.\n\n${hint}`;
+    }
+    if (kind === "no_reply") {
+      return `Si un empleado no responde en 48 horas, Vouch le envía un recordatorio amable y busca otro referente verificado en la empresa — además puedes usar tu Tarjeta de Ajuste anónima con Talent Sourcing. Nunca te quedas sin respuesta.\n\n${hint}`;
+    }
+    if (kind === "no_match") {
+      return `Si aún no hay un empleado verificado en esa empresa con perfil afín, Vouch igual genera tu Reporte de Ajuste con IA + Tarjeta Compartible anónima, te añade a la lista de espera de esa empresa (te avisamos apenas se una alguien) y muestra empresas activas en ${publicOrigin}/companies.\n\n${hint}`;
     }
     return `Envíame tu nombre, última universidad y última empresa, y luego el enlace de la vacante. Evalúo tu ajuste y busco a un empleado verificado con algo en común.\n\n${hint}`;
   }
@@ -162,7 +174,23 @@ export function botSideQuestion(
   if (kind === "companies") {
     return `Current connector companies: ${companyNames.join(", ")}. See the full list at ${publicOrigin}/companies.\n\n${stageHint}`;
   }
+  if (kind === "no_reply") {
+    return `If an insider doesn't reply within 48 hours, Vouch automatically sends a gentle follow-up reminder and checks for another verified insider at the company — and you also get a Shareable Anonymized Fit Card to reach Talent Sourcing directly. You're never left hanging.\n\n${stageHint}`;
+  }
+  if (kind === "no_match") {
+    return `If no verified insider at your company matches your background yet, Vouch still runs your full AI CV Fit Report & Shareable Anonymized Fit Card, places you in that company's waiting queue (so we text you as soon as an insider joins), and shows active companies at ${publicOrigin}/companies.\n\n${stageHint}`;
+  }
   return `Text me your name, last school, and most recent employer, then send a job link. I check your fit and match you with a verified employee who shares your background.\n\n${stageHint}`;
+}
+
+export function botNeedJobBeforeAction(locale: BotLocale): string {
+  if (locale === "pt-BR") {
+    return "Envie primeiro o link da vaga (ou cole o cargo e a empresa, ex.: Product Designer na Acme) — depois responda ASK para pedir indicação ou TIPS para ver seu Relatório de Fit.";
+  }
+  if (locale === "es") {
+    return "Envía primero el enlace de la vacante (o pega el puesto y la empresa, ej.: Product Designer en Acme) — luego responde ASK para pedir referencia o TIPS para ver tu Reporte de Ajuste.";
+  }
+  return "Send a job link (or paste a role and company, e.g. Product Designer at Acme) first — then reply ASK to request a referral or TIPS for your Fit Report.";
 }
 
 export function botJobFitLine(locale: BotLocale, score: number | null): string {
