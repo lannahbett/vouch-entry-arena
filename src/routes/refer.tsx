@@ -8,6 +8,7 @@ import { API, SITE, isWorkEmail, smsStartHref } from "@/lib/vouch-data";
 import { Faq } from "@/components/faq";
 
 export const Route = createFileRoute("/refer")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Become a referrer — Vouch" },

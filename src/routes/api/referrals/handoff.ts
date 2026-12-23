@@ -46,6 +46,7 @@ export async function handleReferralHandoffGet(request: Request): Promise<Respon
 }
 
 export const Route = createFileRoute("/api/referrals/handoff")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => handleReferralHandoffGet(request),

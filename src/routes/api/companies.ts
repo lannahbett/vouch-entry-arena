@@ -19,6 +19,7 @@ export async function handleCompaniesGet(): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/companies")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleCompaniesGet(),

@@ -3,6 +3,7 @@ import { PageIntro } from "@/components/sample-badge";
 import { CHANGELOG } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/changelog")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Changelog — Vouch" },

@@ -5,6 +5,7 @@ import { PageIntro } from "@/components/sample-badge";
 import { API } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/profile")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Your profile — Vouch" },

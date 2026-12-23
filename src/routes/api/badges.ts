@@ -31,6 +31,7 @@ export async function handleBadgesGet(): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/badges")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleBadgesGet(),

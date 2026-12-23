@@ -23,6 +23,7 @@ export async function handleTurnsGet(deps?: {
 }
 
 export const Route = createFileRoute("/api/turns")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleTurnsGet(),

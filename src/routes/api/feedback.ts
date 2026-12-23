@@ -109,6 +109,7 @@ export async function handleFeedbackPost(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/feedback")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleFeedbackGet(),

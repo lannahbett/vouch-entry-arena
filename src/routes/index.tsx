@@ -11,6 +11,7 @@ import { getHomeDemoTurns, getProblemStats } from "@/lib/i18n-content";
 import { SITE, smsStartHref, SAMPLE_COMPANIES, REAL_COMPANIES } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Vouch — Get referred by text" },

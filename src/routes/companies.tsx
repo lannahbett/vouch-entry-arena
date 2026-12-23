@@ -11,6 +11,7 @@ import {
 } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/companies")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Companies — Vouch" },

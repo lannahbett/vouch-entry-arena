@@ -273,6 +273,7 @@ export async function handleReferrersPost(
 }
 
 export const Route = createFileRoute("/api/referrers/")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => handleReferrersPost(request),

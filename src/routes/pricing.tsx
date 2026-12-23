@@ -8,6 +8,7 @@ import { getLocalizedPricing } from "@/lib/i18n-content";
 import { PRICING, smsPilotHref } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/pricing")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Pricing — Vouch" },

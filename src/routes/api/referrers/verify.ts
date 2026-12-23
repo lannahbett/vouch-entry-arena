@@ -93,6 +93,7 @@ export async function handleReferrerVerifyPost(
 }
 
 export const Route = createFileRoute("/api/referrers/verify")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => handleReferrerVerifyPost(request),

@@ -89,6 +89,7 @@ export async function handleFitCardActionPost(
 }
 
 export const Route = createFileRoute("/api/fit-cards/$id")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ params }) => handleFitCardGet(params.id),

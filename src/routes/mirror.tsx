@@ -6,6 +6,7 @@ import { PageIntro, SampleBadge } from "@/components/sample-badge";
 import { API, SAMPLE_TURNS, type Turn } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/mirror")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Live conversation mirror — Vouch" },

@@ -42,6 +42,7 @@ export async function handleReferralSummaryGet(request: Request): Promise<Respon
 }
 
 export const Route = createFileRoute("/api/referrals/summary")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => handleReferralSummaryGet(request),

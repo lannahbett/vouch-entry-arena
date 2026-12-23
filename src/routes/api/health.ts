@@ -26,6 +26,7 @@ export function handleHealthGet(): Response {
 }
 
 export const Route = createFileRoute("/api/health")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleHealthGet(),

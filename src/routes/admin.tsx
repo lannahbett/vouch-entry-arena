@@ -17,6 +17,7 @@ type PendingReferrerItem = {
 };
 
 export const Route = createFileRoute("/admin")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Referrer Review — Vouch Admin" },

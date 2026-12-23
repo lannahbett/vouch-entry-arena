@@ -3,6 +3,7 @@ import { PageIntro } from "@/components/sample-badge";
 import { Faq } from "@/components/faq";
 
 export const Route = createFileRoute("/faq")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Questions and answers — Vouch" },

@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { SITE, WALKTHROUGH, smsPilotHref } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/employers")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "For employers — Vouch" },

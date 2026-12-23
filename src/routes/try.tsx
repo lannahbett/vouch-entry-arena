@@ -19,6 +19,7 @@ import {
 } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/try")({
+  staticData: { sitemap: true },
   // Which visitor the page is showing; job seeker when absent.
   validateSearch: (search: Record<string, unknown>): { role?: "insider" | "employer" } => {
     const role = search["role"];

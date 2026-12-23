@@ -5,6 +5,7 @@ import type { ShareableFitCard } from "@/lib/fit-cards";
 import { API } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/card/$id")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Anonymized Fit Card — Vouch" },

@@ -88,6 +88,7 @@ export async function handleVisitPost(
 }
 
 export const Route = createFileRoute("/api/visit")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => handleVisitPost(request),

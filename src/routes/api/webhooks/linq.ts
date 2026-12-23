@@ -383,6 +383,7 @@ export async function handleLinqWebhookPost(
 }
 
 export const Route = createFileRoute("/api/webhooks/linq")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleLinqWebhookGet(),

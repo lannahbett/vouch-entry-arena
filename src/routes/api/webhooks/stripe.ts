@@ -234,6 +234,7 @@ export async function handleStripeWebhookPost(
 }
 
 export const Route = createFileRoute("/api/webhooks/stripe")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => handleStripeWebhookPost(request),

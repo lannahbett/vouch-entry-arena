@@ -209,6 +209,7 @@ export async function handleReferrersApprovePost(
 }
 
 export const Route = createFileRoute("/api/referrers/approve")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => handleReferrersApproveGet(request),

@@ -15,6 +15,7 @@ export async function handleMetricsGet(): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/metrics")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async () => handleMetricsGet(),

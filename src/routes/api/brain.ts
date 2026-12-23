@@ -278,6 +278,7 @@ export async function handleBrainPost(
 }
 
 export const Route = createFileRoute("/api/brain")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => handleBrainPost(request),

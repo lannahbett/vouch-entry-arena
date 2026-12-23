@@ -4,6 +4,7 @@ import { PageIntro } from "@/components/sample-badge";
 import { BEFORE_AFTER, STORY_STATS } from "@/lib/vouch-data";
 
 export const Route = createFileRoute("/story")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Behind the build — Vouch" },

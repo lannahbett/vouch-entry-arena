@@ -421,6 +421,7 @@ export async function handleProfileDelete(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/profile")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => handleProfileGet(request),
